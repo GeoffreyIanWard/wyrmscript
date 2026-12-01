@@ -758,9 +758,11 @@ function App(): JSX.Element {
       } else if (e.key === 'p' && !e.shiftKey && !e.altKey && state.project) {
         // ⌘P — print (F-38). Overrides the browser's own print in the
         // preview deliberately: printing the app's chrome is never what a
-        // writer means here.
+        // writer means here. It prints what is in front: the map, while the
+        // map is up (F-52), with its Print panel; otherwise the manuscript.
         e.preventDefault()
-        runPrint()
+        if (state.mainView.kind === 'map') state.openMapPrint()
+        else runPrint()
       } else if (e.key === 'k' && !e.altKey && state.project) {
         e.preventDefault()
         setPaletteOpen(true)

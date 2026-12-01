@@ -147,7 +147,11 @@ describe('the writing stats page', () => {
     ])
 
     expect(tile('THIS WEEK')).toBe('+1,100')
-    expect(tile('THIS MONTH')).toBe('+1,100')
+    // This week is the last seven days, but this month is the calendar
+    // month: on the 1st, yesterday is last month's. Asserting +1,100 here
+    // failed on the first of every month.
+    const sameMonth = yesterday().slice(0, 7) === today.slice(0, 7)
+    expect(tile('THIS MONTH')).toBe(sameMonth ? '+1,100' : '+700')
   })
 
   it('names the busiest day as the best day', async () => {

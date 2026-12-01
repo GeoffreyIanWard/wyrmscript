@@ -216,9 +216,17 @@ export function MenuBar({
         {
           kind: 'item',
           label: 'Print Manuscript…',
-          shortcut: '⌘P',
+          // ⌘P prints what is in front (F-52): the map while it is up.
+          shortcut: mainViewKind === 'map' ? undefined : '⌘P',
           disabled: !hasProject,
           action: onPrint
+        },
+        {
+          kind: 'item',
+          label: 'Print Map…',
+          shortcut: mainViewKind === 'map' ? '⌘P' : undefined,
+          disabled: !hasProject,
+          action: () => useWyrm.getState().openMapPrint()
         },
         { kind: 'sep' },
         {

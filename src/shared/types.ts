@@ -1223,7 +1223,10 @@ export interface WyrmApi {
    * print engine at all (the browser preview), which is a different thing
    * and must not masquerade as a cancellation.
    */
-  printHtml(html: string, options?: { silent?: boolean; deviceName?: string }): Promise<boolean>
+  printHtml(
+    html: string,
+    options?: { silent?: boolean; deviceName?: string; landscape?: boolean }
+  ): Promise<boolean>
   /** F-38: installed printers, for the Preferences picker. Empty off the desktop. */
   listPrinters(): Promise<PrinterInfo[]>
 

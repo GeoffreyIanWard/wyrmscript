@@ -198,6 +198,10 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     title: 'Export map image',
     body: 'A clean copy of the map for the book: black on white whatever the palette, with none of the tools on it. PNG is a picture drawn at print size; SVG stays sharp at any size. To put the map at the front of the book itself, tick Map at the front when you compile to .docx or PDF.'
   },
+  'map-print': {
+    title: 'Print map',
+    body: 'The map on paper, headed with its name: black on white whatever the palette, with a legend of the symbols drawn on it and an index of every name on it, A to Z, with the square it is in — the squares lettered across the map’s border and numbered down its sides. A wide map prints landscape. ⌘P prints the map while it is in front, and File → Print Map… does from anywhere.'
+  },
   'map-size': {
     title: 'Size',
     body: 'How large a stamp or a label is drawn: small, medium, large or extra large. With a stamp or Label in hand it sets the size of the next one; with a stamp or label chosen, it changes that one.'

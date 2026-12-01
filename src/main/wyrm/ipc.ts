@@ -633,7 +633,11 @@ export function registerIpc(): void {
    */
   ipcMain.handle(
     'compile:print',
-    async (_e, html: string, options?: { silent?: boolean; deviceName?: string }) => {
+    async (
+      _e,
+      html: string,
+      options?: { silent?: boolean; deviceName?: string; landscape?: boolean }
+    ) => {
       const sheet = new BrowserWindow({
         show: false,
         webPreferences: { offscreen: true, javascript: false }
@@ -649,6 +653,8 @@ export function registerIpc(): void {
               // machine nobody is standing at.
               silent: options?.silent ?? false,
               deviceName: options?.deviceName || undefined,
+              // A wide map (F-52) is printed landscape; its page says so too.
+              landscape: options?.landscape === true,
               printBackground: false
             },
             (success) => resolve(success)

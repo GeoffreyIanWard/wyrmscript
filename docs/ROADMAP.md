@@ -1236,6 +1236,30 @@ Split out of F-50 (2026-10-28), whose Conflicts tab opens today's resolution scr
      - Guided help says the Both edits card is both computers' edits, not one computer's paragraph.
      - The test that Finish takes focus back now fails without the code it tests.
 
+### F-52 · Printing a map ✅ shipped
+
+**The ask** (Geoffrey, 2026-12-01): printing a map should not look like a nightmare. A uniform, clean design, with a legend and a clear list of every named location on the map.
+
+**Decided** (2026-12-01):
+
+- **An atlas index.** One list, A to Z, with each name's square. The squares are lettered across the top and bottom of the map's border and numbered down both sides. A name is filed without a leading "The", so The Narrows is under N, but it is printed as written.
+- **⌘P prints what is in front.** While the map is up, ⌘P opens its Print panel; anywhere else it prints the manuscript, as before. File gains Print Map…, which brings up the map with the panel open from anywhere. The map's toolbar gains Print… beside Export…. The menu shows ⌘P beside whichever of the two it does.
+- **Page one is the map and its legend; the index follows.** The map is headed with its name, under the book's title. A wide map prints landscape.
+
+**How it prints:**
+
+- **The map** is the picture the book already uses (`lib/mapPicture.ts`): two inks, black on white whatever the palette, with none of the screen's tools on it.
+- **The squares:** the long side is cut into eight and the short side into near squares, never fewer than two (`referenceGrid`). They are drawn in a wider border with a tick where each meets the next, and ruled faintly across the map under the names. They appear only when the index has names to refer to them.
+- **Lettering size:** shrunk to fit a page, a 2,400-pixel map would print its names at about 4pt. So the names, the places' rings, the border's letters and the scale bar's words are drawn larger in proportion (`letterScale`, at most four times), and print at about 7.5pt. Stamps and lines stay at the map's own size: they are the land, drawn to scale.
+- **The legend** shows only what this map draws, in drawing order: land and the sea round it, areas, rivers, roads, railways, walls and borders, then places and the stamps in the palette's order. A place drawn as a stamp counts as that stamp. A label is lettering, not a symbol. Each symbol is drawn by the picture's own code (`legendSwatch`), so the key always matches the map.
+- **The index** lists everything named: places from the World Book, with the place each is in ("Harrowgate, in Valdor"); named stamps, by kind; named rivers, roads, railways, lands, areas, borders and walls, in the square where the name is lettered; and free labels. A place whose entry has gone is left out, as it is left off the picture.
+- **Page one always fits.** It is sized for whichever of Letter and A4 is smaller each way. The map's height on the page leaves room for the heading and the legend's rows. The index starts on the next page if it needs to, its heading kept with its first names.
+- **Printing** goes through the same offscreen print window as the manuscript, which now takes `landscape`. A save point is made first, as for the manuscript. The page is read from disk, so it is right even if the map was never opened.
+
+Options: the legend, the index, only what is drawn, and the scale bar, all on by default. With nothing drawn, Print says so instead of doing nothing. Cancelling the print dialog leaves the panel open. The panel closes the way Export does (Esc, a press elsewhere, focus moving elsewhere, but not the window losing focus to the print dialog). Its Print button takes the keyboard only once the key that opened it is up, because a Return on File → Print Map… would otherwise be handed straight to it and print. Export and Print now share that closing logic (`lib/usePanelDismiss.ts`).
+
+Checked by Chrome's own print engine, rendered to PDF, on a wide map and on a tall one with 120 names and every stamp kind; and in the browser preview with real clicks and keys.
+
 ## Known issues
 
 | ID   | Issue                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |

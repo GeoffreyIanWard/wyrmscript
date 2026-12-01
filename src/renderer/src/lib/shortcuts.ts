@@ -93,7 +93,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: '⌘O', what: 'Open a project' },
       { keys: '⇧⌘O', what: 'Open another alongside' },
       { keys: '⇧⌘E', what: 'Compile the manuscript' },
-      { keys: '⌘P', what: 'Print' },
+      { keys: '⌘P', what: 'Print the manuscript, or the map while it is in front' },
       { keys: '⇧⌘S', what: 'Writing stats' },
       { keys: '⌘Q', what: 'Quit, saving everything first' }
     ]
