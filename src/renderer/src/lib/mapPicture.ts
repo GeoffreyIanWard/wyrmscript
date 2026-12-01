@@ -4,7 +4,8 @@ import type {
   MapPin,
   MapScale,
   MapShape,
-  MapShapeKind
+  MapShapeKind,
+  MapStampKind
 } from '../../../shared/types'
 import { markSizeOf } from '../../../shared/types'
 import { formatDistance, scaleBar } from './mapScale'
@@ -43,6 +44,10 @@ export const TRIM_MARGIN = 48
 /** The border's width: a double rule, as an engraved map is framed. */
 const FRAME = 10
 
+/** The border's width when it carries the grid squares' letters and
+ *  numbers (F-52): room for a line of lettering between the two rules. */
+const REF_BAND = 22
+
 export interface MapPictureInput {
   /** The map's stored extent (`ProjectData.mapBounds`). */
   mapBounds: MapBounds | undefined
@@ -61,6 +66,15 @@ export interface MapPictureOptions {
   trim: boolean
   /** The scale bar, when there is a scale. */
   scaleBar: boolean
+  /** F-52: the squares a printed map's index refers to — lettered across the
+   *  top and bottom of a wider border, numbered down both sides, and ruled
+   *  faintly across the map (`referenceGrid`). */
+  references?: boolean
+  /** F-52: how many times larger the lettering, the places' rings, the
+   *  border's letters and the scale bar's words are drawn than the map's own
+   *  — a map shrunk to fit a page keeps names a reader can read. 1 unless
+   *  printing. */
+  letterScale?: number
 }
 
 export const DEFAULT_PICTURE_OPTIONS: MapPictureOptions = {
@@ -131,18 +145,24 @@ export interface Lettering {
  * its water; roads, railways and borders small, above the line; a stamp's
  * name under it; a free label large, italic and widely spaced; a place's name
  * under its ring, or under its stamp. In drawing order: features, marks,
- * places.
+ * places. `s` is the picture's `letterScale`: every size and every gap
+ * between a name and what it names grows with it.
  */
-export function lettering(input: MapPictureInput): Lettering[] {
+export function lettering(input: MapPictureInput, s = 1): Lettering[] {
   const out: Lettering[] = []
   for (const shape of input.shapes) {
     if (!shape.name) continue
     const at = labelAnchor(shape)
     if (shape.kind === 'land' || shape.kind === 'area')
-      out.push({ at, words: shape.name.toUpperCase(), size: 11, spacing: 2.2 })
+      out.push({ at, words: shape.name.toUpperCase(), size: 11 * s, spacing: 2.2 * s })
     else if (shape.kind === 'river')
-      out.push({ at: { x: at.x, y: at.y - 11 }, words: shape.name, size: 11, italic: true })
-    else out.push({ at: { x: at.x, y: at.y - 11 }, words: shape.name, size: 10 })
+      out.push({
+        at: { x: at.x, y: at.y - 11 * s },
+        words: shape.name,
+        size: 11 * s,
+        italic: true
+      })
+    else out.push({ at: { x: at.x, y: at.y - 11 * s }, words: shape.name, size: 10 * s })
   }
   for (const mark of input.marks) {
     if (!mark.name) continue
@@ -150,9 +170,9 @@ export function lettering(input: MapPictureInput): Lettering[] {
     if (isStamp(mark.kind)) {
       // The name's top sits under the stamp; the text is set by its middle.
       const n = stampNameAt(mark, size)
-      out.push({ at: { x: n.x, y: n.y + 5 }, words: mark.name, size: 10 })
+      out.push({ at: { x: n.x, y: n.y + 5 * s }, words: mark.name, size: 10 * s })
     } else {
-      const fs = 14 * size
+      const fs = 14 * size * s
       out.push({
         at: mark,
         words: mark.name.toUpperCase(),
@@ -165,8 +185,8 @@ export function lettering(input: MapPictureInput): Lettering[] {
   for (const pin of input.pins) {
     const name = input.nameOf(pin.entityId)
     if (!name) continue
-    const n = pin.stamp ? stampNameAt(pin, markSizeOf(pin.size)) : { x: pin.x, y: pin.y + 6 }
-    out.push({ at: { x: n.x, y: n.y + 5 }, words: name, size: 10 })
+    const n = pin.stamp ? stampNameAt(pin, markSizeOf(pin.size)) : { x: pin.x, y: pin.y + 6 * s }
+    out.push({ at: { x: n.x, y: n.y + 5 * s }, words: name, size: 10 * s })
   }
   return out
 }
@@ -183,8 +203,8 @@ export function letteringWidth(l: Lettering): number {
 }
 
 /** The corners of each name's box. */
-function letteringExtent(input: MapPictureInput): Point[] {
-  return lettering(input).flatMap((l) => {
+function letteringExtent(input: MapPictureInput, s: number): Point[] {
+  return lettering(input, s).flatMap((l) => {
     const w = letteringWidth(l) / 2
     const h = l.size / 2 + 2
     return [
@@ -198,13 +218,14 @@ function letteringExtent(input: MapPictureInput): Point[] {
  * The part of the map the picture shows, in map pixels: the whole extent, or
  * what is drawn — and every name lettered on it, whole — with a margin round
  * it, never more than the extent, so a trimmed picture of a full map is the
- * whole map.
+ * whole map. `letterScale` as the picture letters it: larger names need
+ * more room.
  */
-export function pictureFrame(input: MapPictureInput, trim: boolean): MapBounds {
+export function pictureFrame(input: MapPictureInput, trim: boolean, letterScale = 1): MapBounds {
   const drawn = drawnExtent(input.pins, input.shapes, input.marks)
   const whole = boundsOf(input.mapBounds, drawn)
   if (!trim || drawn.length === 0) return whole
-  const points = [...drawn, ...letteringExtent(input)]
+  const points = [...drawn, ...letteringExtent(input, letterScale)]
   const xs = points.map((p) => p.x)
   const ys = points.map((p) => p.y)
   const x0 = Math.max(whole.x, Math.floor(Math.min(...xs) - TRIM_MARGIN))
@@ -212,6 +233,48 @@ export function pictureFrame(input: MapPictureInput, trim: boolean): MapBounds {
   const x1 = Math.min(whole.x + whole.width, Math.ceil(Math.max(...xs) + TRIM_MARGIN))
   const y1 = Math.min(whole.y + whole.height, Math.ceil(Math.max(...ys) + TRIM_MARGIN))
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+}
+
+/** How many squares the long side of a printed map is cut into (F-52). */
+export const REF_LONG = 8
+
+/**
+ * F-52: the squares a printed map's index refers to, over the picture's
+ * frame in map pixels. The long side is cut into `REF_LONG`, and the short
+ * side into as many as keep the squares near square — never fewer than two —
+ * so a map is lettered the same way whatever its size.
+ */
+export interface ReferenceGrid {
+  frame: MapBounds
+  cols: number
+  rows: number
+}
+
+export function referenceGrid(frame: MapBounds): ReferenceGrid {
+  const wide = frame.width >= frame.height
+  const cell = Math.max(frame.width, frame.height) / REF_LONG
+  return {
+    frame,
+    cols: wide ? REF_LONG : Math.max(2, Math.round(frame.width / cell)),
+    rows: wide ? Math.max(2, Math.round(frame.height / cell)) : REF_LONG
+  }
+}
+
+/** A column's letter, as the border letters it: A, B, C… */
+export const columnLetter = (i: number): string => String.fromCharCode(65 + i)
+
+/**
+ * The square a point on the map falls in, as the border names it: "C4". A
+ * point on the far edge is in the last square, and one outside the frame in
+ * the nearest, so every name the map letters has a square.
+ */
+export function referenceOf(grid: ReferenceGrid, p: Point): string {
+  const { frame, cols, rows } = grid
+  const col = Math.floor(((p.x - frame.x) / frame.width) * cols)
+  const row = Math.floor(((p.y - frame.y) / frame.height) * rows)
+  const c = Math.min(cols - 1, Math.max(0, col))
+  const r = Math.min(rows - 1, Math.max(0, row))
+  return `${columnLetter(c)}${r + 1}`
 }
 
 function escapeXml(text: string): string {
@@ -244,13 +307,73 @@ const SHAPE_STYLE: Record<MapShapeKind, string> = {
 function text(
   at: Point,
   words: string,
-  { size, italic = false, spacing = 0 }: { size: number; italic?: boolean; spacing?: number }
+  {
+    size,
+    italic = false,
+    spacing = 0,
+    halo = 3
+  }: { size: number; italic?: boolean; spacing?: number; halo?: number }
 ): string {
   return (
     `<text x="${n1(at.x)}" y="${n1(at.y)}" font-family="${FONT}" font-size="${size}"` +
     `${italic ? ' font-style="italic"' : ''}${spacing ? ` letter-spacing="${n1(spacing)}"` : ''}` +
     ` text-anchor="middle" dominant-baseline="central" fill="${INK}" stroke="${PAPER}"` +
-    ` stroke-width="3" stroke-linejoin="round" paint-order="stroke">${escapeXml(words)}</text>`
+    ` stroke-width="${n1(halo)}" stroke-linejoin="round" paint-order="stroke">${escapeXml(words)}</text>`
+  )
+}
+
+/** A road's casing: the ink drawn wide under its paper body. Every road's
+ *  casing goes down before any road's body, or junctions close. */
+function roadCasing(d: string): string {
+  return `<path d="${d}" fill="none" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>`
+}
+
+/** One shape as the screen draws it: the coast's ripple under land, the
+ *  body, and a wall's battlements and towers or a railway's sleepers. */
+function shapeParts(kind: MapShapeKind, points: Point[], origin: Point, hatchId: string): string[] {
+  const parts: string[] = []
+  const d = pathFor(kind, points, origin)
+  // The coast's ripple: a dotted halo under the land, whose fill hides
+  // the inner half, leaving hachures offshore.
+  if (kind === 'land')
+    parts.push(
+      `<path d="${d}" fill="none" stroke="${INK}" stroke-width="12" stroke-dasharray="1 3" stroke-linecap="butt" stroke-linejoin="miter"/>`
+    )
+  parts.push(`<path d="${d}" ${SHAPE_STYLE[kind].replace('#HATCH', `#${hatchId}`)}/>`)
+  // A wall's battlements and corner towers, as the screen draws them.
+  if (kind === 'wall') {
+    parts.push(
+      `<path d="${d}" fill="none" stroke="${INK}" stroke-width="7" stroke-dasharray="2 5" stroke-linecap="butt" stroke-linejoin="miter"/>`
+    )
+    for (const p of corners(points))
+      parts.push(
+        `<rect x="${n1(p.x - origin.x - 4.5)}" y="${n1(p.y - origin.y - 4.5)}" width="9" height="9" fill="${PAPER}" stroke="${INK}" stroke-width="2"/>`
+      )
+  }
+  if (kind === 'rail')
+    parts.push(
+      `<path d="${d}" fill="none" stroke="${INK}" stroke-width="7" stroke-dasharray="1.5 5" stroke-linecap="butt"/>`
+    )
+  return parts
+}
+
+/** A place with no stamp of its own: the engraver's ring-and-dot. */
+function placeRing(at: Point, s = 1): string {
+  return (
+    `<circle cx="${n1(at.x)}" cy="${n1(at.y)}" r="${n1(3.5 * s)}" fill="${PAPER}" stroke="${INK}" stroke-width="${n1(1.2 * s)}"/>` +
+    `<circle cx="${n1(at.x)}" cy="${n1(at.y)}" r="${n1(1.3 * s)}" fill="${INK}"/>`
+  )
+}
+
+/** The sea's dots and the area's hatching, as patterns under these ids. */
+function patterns(sea: string, hatch: string): string {
+  return (
+    `<pattern id="${sea}" width="6" height="6" patternUnits="userSpaceOnUse">` +
+    `<rect x="0" y="0" width="1" height="1" fill="${INK}"/><rect x="3" y="3" width="1" height="1" fill="${INK}"/>` +
+    `</pattern>` +
+    `<pattern id="${hatch}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+    `<path d="M 0 0 V 8" stroke="${INK}" stroke-width="1"/>` +
+    `</pattern>`
   )
 }
 
@@ -284,11 +407,14 @@ export function mapPictureSvg(
   idPrefix = ''
 ): MapPicture {
   const id = (name: string): string => `${idPrefix}${name}`
-  const frame = pictureFrame(input, options.trim)
-  // Drawn at the frame's size with a border round it.
-  const width = frame.width + FRAME * 2
-  const height = frame.height + FRAME * 2
-  const origin = { x: frame.x - FRAME, y: frame.y - FRAME }
+  const s = options.letterScale ?? 1
+  const frame = pictureFrame(input, options.trim, s)
+  // Drawn at the frame's size with a border round it — a wider one when it
+  // carries the squares' letters and numbers.
+  const band = options.references ? REF_BAND * s : FRAME
+  const width = frame.width + band * 2
+  const height = frame.height + band * 2
+  const origin = { x: frame.x - band, y: frame.y - band }
   const parts: string[] = []
 
   // The grid lines fall where they fall on the map: every hundred map pixels.
@@ -296,12 +422,7 @@ export function mapPictureSvg(
   const gy = (((-origin.y % 100) + 100) % 100).toString()
   parts.push(
     `<defs>` +
-      `<pattern id="${id('sea')}" width="6" height="6" patternUnits="userSpaceOnUse">` +
-      `<rect x="0" y="0" width="1" height="1" fill="${INK}"/><rect x="3" y="3" width="1" height="1" fill="${INK}"/>` +
-      `</pattern>` +
-      `<pattern id="${id('hatch')}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
-      `<path d="M 0 0 V 8" stroke="${INK}" stroke-width="1"/>` +
-      `</pattern>` +
+      patterns(id('sea'), id('hatch')) +
       `<pattern id="${id('grid')}" width="100" height="100" patternUnits="userSpaceOnUse" x="${gx}" y="${gy}">` +
       `<path d="M 0 0 H 100 M 0 0 V 100" fill="none" stroke="${INK}" stroke-width="1" stroke-dasharray="1 5"/>` +
       `</pattern>` +
@@ -314,36 +435,9 @@ export function mapPictureSvg(
 
   for (const kind of DRAW_ORDER) {
     const ofKind = input.shapes.filter((s) => s.kind === kind)
-    if (kind === 'road') {
-      for (const s of ofKind)
-        parts.push(
-          `<path d="${pathFor(kind, s.points, origin)}" fill="none" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>`
-        )
-    }
-    for (const s of ofKind) {
-      const d = pathFor(kind, s.points, origin)
-      // The coast's ripple: a dotted halo under the land, whose fill hides
-      // the inner half, leaving hachures offshore.
-      if (kind === 'land')
-        parts.push(
-          `<path d="${d}" fill="none" stroke="${INK}" stroke-width="12" stroke-dasharray="1 3" stroke-linecap="butt" stroke-linejoin="miter"/>`
-        )
-      parts.push(`<path d="${d}" ${SHAPE_STYLE[kind].replace('#HATCH', `#${id('hatch')}`)}/>`)
-      // A wall's battlements and corner towers, as the screen draws them.
-      if (kind === 'wall') {
-        parts.push(
-          `<path d="${d}" fill="none" stroke="${INK}" stroke-width="7" stroke-dasharray="2 5" stroke-linecap="butt" stroke-linejoin="miter"/>`
-        )
-        for (const p of corners(s.points))
-          parts.push(
-            `<rect x="${n1(p.x - origin.x - 4.5)}" y="${n1(p.y - origin.y - 4.5)}" width="9" height="9" fill="${PAPER}" stroke="${INK}" stroke-width="2"/>`
-          )
-      }
-      if (kind === 'rail')
-        parts.push(
-          `<path d="${d}" fill="none" stroke="${INK}" stroke-width="7" stroke-dasharray="1.5 5" stroke-linecap="butt"/>`
-        )
-    }
+    if (kind === 'road')
+      for (const s of ofKind) parts.push(roadCasing(pathFor(kind, s.points, origin)))
+    for (const s of ofKind) parts.push(...shapeParts(kind, s.points, origin, id('hatch')))
   }
 
   const shift = (p: Point): Point => ({ x: p.x - origin.x, y: p.y - origin.y })
@@ -355,20 +449,31 @@ export function mapPictureSvg(
   for (const pin of input.pins) {
     const at = shift(pin)
     if (pin.stamp) parts.push(stamp(pin.stamp, at, markSizeOf(pin.size)))
-    else
+    else parts.push(placeRing(at, s))
+  }
+
+  // The squares' rules, faint, over everything drawn and under the names,
+  // which their halo keeps readable across them.
+  const grid = options.references ? referenceGrid(frame) : null
+  if (grid) {
+    const cw = frame.width / grid.cols
+    const ch = frame.height / grid.rows
+    const rule = `stroke="${INK}" stroke-width="0.6" stroke-dasharray="2 4"`
+    for (let i = 1; i < grid.cols; i++)
       parts.push(
-        `<circle cx="${n1(at.x)}" cy="${n1(at.y)}" r="3.5" fill="${PAPER}" stroke="${INK}" stroke-width="1.2"/>` +
-          `<circle cx="${n1(at.x)}" cy="${n1(at.y)}" r="1.3" fill="${INK}"/>`
+        `<path d="M ${n1(band + i * cw)} ${band} V ${height - band}" fill="none" ${rule}/>`
       )
+    for (let i = 1; i < grid.rows; i++)
+      parts.push(`<path d="M ${band} ${n1(band + i * ch)} H ${width - band}" fill="none" ${rule}/>`)
   }
 
   // Names over everything drawn, so no stamp or road covers one.
-  for (const l of lettering(input)) parts.push(text(shift(l.at), l.words, l))
+  for (const l of lettering(input, s)) parts.push(text(shift(l.at), l.words, { ...l, halo: 3 * s }))
 
   // The scale bar, in the corner, sized to fit the picture it sits in: a
   // small picture gets a shorter round length, and one too small for any
   // goes without rather than have the bar run off its edge.
-  const room = width - FRAME * 2 - 48
+  const room = width - band * 2 - 48
   const bar =
     options.scaleBar && input.scale && room >= 24
       ? [Math.min(120, room * 0.8), room * 0.5]
@@ -376,18 +481,18 @@ export function mapPictureSvg(
           .find((b) => b.screen <= room)
       : undefined
   if (bar && input.scale) {
-    const x = FRAME + 16
-    const y = height - FRAME - 30
+    const x = band + 16
+    const y = height - band - 30 * s
     const half = bar.screen / 2
     parts.push(
       `<g>` +
-        `<rect x="${x}" y="${y - 2}" width="${n1(bar.screen) + 16}" height="30" fill="${PAPER}"/>` +
-        `<rect x="${x + 8}" y="${y + 4}" width="${n1(half)}" height="4" fill="${INK}" stroke="${INK}" stroke-width="1"/>` +
-        `<rect x="${n1(x + 8 + half)}" y="${y + 4}" width="${n1(half)}" height="4" fill="${PAPER}" stroke="${INK}" stroke-width="1"/>` +
+        `<rect x="${x}" y="${n1(y - 2 * s)}" width="${n1(bar.screen) + 16}" height="${n1(30 * s)}" fill="${PAPER}"/>` +
+        `<rect x="${x + 8}" y="${n1(y + 4 * s)}" width="${n1(half)}" height="${n1(4 * s)}" fill="${INK}" stroke="${INK}" stroke-width="1"/>` +
+        `<rect x="${n1(x + 8 + half)}" y="${n1(y + 4 * s)}" width="${n1(half)}" height="${n1(4 * s)}" fill="${PAPER}" stroke="${INK}" stroke-width="1"/>` +
         text(
-          { x: x + 8 + bar.screen / 2, y: y + 18 },
+          { x: x + 8 + bar.screen / 2, y: y + 18 * s },
           formatDistance(bar.units, input.scale.unit),
-          { size: 10 }
+          { size: 10 * s, halo: 3 * s }
         ) +
         `</g>`
     )
@@ -395,19 +500,132 @@ export function mapPictureSvg(
 
   // The border: a heavy outer rule and a fine inner one, with paper between.
   parts.push(
-    `<rect x="0" y="0" width="${width}" height="${FRAME}" fill="${PAPER}"/>` +
-      `<rect x="0" y="${height - FRAME}" width="${width}" height="${FRAME}" fill="${PAPER}"/>` +
-      `<rect x="0" y="0" width="${FRAME}" height="${height}" fill="${PAPER}"/>` +
-      `<rect x="${width - FRAME}" y="0" width="${FRAME}" height="${height}" fill="${PAPER}"/>` +
+    `<rect x="0" y="0" width="${width}" height="${band}" fill="${PAPER}"/>` +
+      `<rect x="0" y="${height - band}" width="${width}" height="${band}" fill="${PAPER}"/>` +
+      `<rect x="0" y="0" width="${band}" height="${height}" fill="${PAPER}"/>` +
+      `<rect x="${width - band}" y="0" width="${band}" height="${height}" fill="${PAPER}"/>` +
       `<rect x="1.5" y="1.5" width="${width - 3}" height="${height - 3}" fill="none" stroke="${INK}" stroke-width="3"/>` +
-      `<rect x="${FRAME - 0.5}" y="${FRAME - 0.5}" width="${width - FRAME * 2 + 1}" height="${height - FRAME * 2 + 1}" fill="none" stroke="${INK}" stroke-width="1"/>`
+      `<rect x="${band - 0.5}" y="${band - 0.5}" width="${width - band * 2 + 1}" height="${height - band * 2 + 1}" fill="none" stroke="${INK}" stroke-width="1"/>`
   )
+
+  // In the border, each square's letter above and below it and its number
+  // either side, with a tick across the band where one square meets the next.
+  if (grid) {
+    const cw = frame.width / grid.cols
+    const ch = frame.height / grid.rows
+    const mid = band / 2 + s
+    const ref = (at: Point, words: string): string =>
+      `<text x="${n1(at.x)}" y="${n1(at.y)}" font-family="${FONT}" font-size="${n1(11 * s)}"` +
+      ` text-anchor="middle" dominant-baseline="central" fill="${INK}">${words}</text>`
+    const tick = (x1: number, y1: number, x2: number, y2: number): string =>
+      `<path d="M ${n1(x1)} ${n1(y1)} L ${n1(x2)} ${n1(y2)}" stroke="${INK}" stroke-width="1"/>`
+    for (let i = 0; i < grid.cols; i++) {
+      const x = band + (i + 0.5) * cw
+      parts.push(ref({ x, y: mid }, columnLetter(i)), ref({ x, y: height - mid }, columnLetter(i)))
+      if (i > 0) {
+        const at = band + i * cw
+        parts.push(tick(at, 3 * s, at, band), tick(at, height - band, at, height - 3 * s))
+      }
+    }
+    for (let i = 0; i < grid.rows; i++) {
+      const y = band + (i + 0.5) * ch
+      parts.push(ref({ x: mid, y }, String(i + 1)), ref({ x: width - mid, y }, String(i + 1)))
+      if (i > 0) {
+        const at = band + i * ch
+        parts.push(tick(3 * s, at, band, at), tick(width - band, at, width - 3 * s, at))
+      }
+    }
+  }
 
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
     parts.join('') +
     `</svg>`
   return { svg, width, height }
+}
+
+/** F-52: a symbol the printed map's legend explains. */
+export type LegendSymbol =
+  | { kind: 'sea' }
+  | { kind: 'shape'; shape: MapShapeKind }
+  | { kind: 'place' }
+  | { kind: 'stamp'; stamp: MapStampKind }
+
+/** A legend symbol's box, in the picture's pixels. */
+export const SWATCH_W = 44
+export const SWATCH_H = 28
+
+/** Where each kind of shape is drawn inside a swatch: an outline for the
+ *  closed kinds, a line across for the rest, a river with its bends. */
+const SWATCH_POINTS: Record<MapShapeKind, Point[]> = {
+  land: [
+    { x: 9, y: 9 },
+    { x: 24, y: 5 },
+    { x: 37, y: 11 },
+    { x: 33, y: 22 },
+    { x: 14, y: 23 }
+  ],
+  area: [
+    { x: 6, y: 6 },
+    { x: 38, y: 6 },
+    { x: 38, y: 22 },
+    { x: 6, y: 22 }
+  ],
+  border: [
+    { x: 4, y: 14 },
+    { x: 40, y: 14 }
+  ],
+  river: [
+    { x: 4, y: 18 },
+    { x: 15, y: 9 },
+    { x: 28, y: 19 },
+    { x: 40, y: 10 }
+  ],
+  road: [
+    { x: 4, y: 14 },
+    { x: 40, y: 14 }
+  ],
+  rail: [
+    { x: 4, y: 14 },
+    { x: 40, y: 14 }
+  ],
+  wall: [
+    { x: 8, y: 14 },
+    { x: 36, y: 14 }
+  ]
+}
+
+/**
+ * F-52: one legend symbol as a standalone SVG, drawn exactly as the picture
+ * draws it — the same strokes, patterns and stamp art — so the key on the
+ * page matches the map above it. `idPrefix` keeps each swatch's patterns
+ * its own.
+ */
+export function legendSwatch(symbol: LegendSymbol, idPrefix = ''): string {
+  const sea = `${idPrefix}sea`
+  const hatch = `${idPrefix}hatch`
+  const parts: string[] = [`<rect width="${SWATCH_W}" height="${SWATCH_H}" fill="${PAPER}"/>`]
+  const origin = { x: 0, y: 0 }
+  const centre = { x: SWATCH_W / 2, y: SWATCH_H / 2 }
+  // The sea, and land with the sea round it, are boxed as a key's colours are.
+  const boxed = symbol.kind === 'sea' || (symbol.kind === 'shape' && symbol.shape === 'land')
+  if (boxed) parts.push(`<rect width="${SWATCH_W}" height="${SWATCH_H}" fill="url(#${sea})"/>`)
+  if (symbol.kind === 'shape') {
+    const points = SWATCH_POINTS[symbol.shape]
+    if (symbol.shape === 'road') parts.push(roadCasing(pathFor('road', points, origin)))
+    parts.push(...shapeParts(symbol.shape, points, origin, hatch))
+  } else if (symbol.kind === 'place') parts.push(placeRing(centre))
+  else if (symbol.kind === 'stamp') parts.push(stamp(symbol.stamp, centre, 0.85))
+  if (boxed)
+    parts.push(
+      `<rect x="0.5" y="0.5" width="${SWATCH_W - 1}" height="${SWATCH_H - 1}" fill="none" stroke="${INK}" stroke-width="1"/>`
+    )
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${SWATCH_W}" height="${SWATCH_H}" viewBox="0 0 ${SWATCH_W} ${SWATCH_H}">` +
+    `<defs>${patterns(sea, hatch)}</defs>` +
+    parts.join('') +
+    `</svg>`
+  )
 }
 
 /** The longest side, in pixels, a PNG of the map is drawn at: print quality
