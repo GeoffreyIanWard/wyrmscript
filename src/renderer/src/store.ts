@@ -81,8 +81,10 @@ import {
   mapPictureSvg,
   pngSize,
   type MapPicture,
+  type MapPictureInput,
   type MapPictureOptions
 } from './lib/mapPicture'
+import { mapPrintHtml, type MapPrintOptions } from './lib/mapPrint'
 import { docToMarkdown, markdownToDoc, countWords } from './lib/markdown'
 import { buildEntityIndex, type EntityIndex } from './lib/entities'
 import { refreshEntityLinks } from './lib/entityLinks'
@@ -562,6 +564,23 @@ interface WyrmState {
     options: MapPictureOptions,
     mapId?: string
   ): Promise<string | null>
+  /**
+   * F-52: print the map on its own — its name, the picture, a legend of
+   * what is drawn on it and an index of every name with its square — read
+   * from disk as the picture is, after a save point, as the manuscript is
+   * printed. Resolves true once printed, false if the writer cancelled the
+   * print dialog; throws when nothing is drawn, so the panel can say so.
+   */
+  printMap(options: MapPrintOptions, mapId?: string): Promise<boolean>
+  /**
+   * Print is open on the map for this project — kept in the store, as Add
+   * Card is, so ⌘P and File → Print Map… can open it from anywhere. The map
+   * shows it only while this is the project in front.
+   */
+  mapPrintFor: string | null
+  /** Show the map, with Print open on it. */
+  openMapPrint(): void
+  closeMapPrint(): void
   /** Checkpoint, then compile the manuscript and write it wherever the writer picks. */
   compileManuscript(
     options: CompileOptions
@@ -1144,6 +1163,41 @@ const UNSAVED_PAGE =
 const UNSAVED_WORK =
   'Some changes are still being saved, and would be lost. Quit anyway, or stay and try again?'
 
+/**
+ * F-12, F-52: a map as the picture draws it, read from disk rather than from
+ * the map's loaded layers — Compile and Print can run without the map ever
+ * having been opened — with the World Book's names. A place whose entry has
+ * gone is left out, as the book has no "(deleted)"; `withinOf` names the
+ * place a place is in, for the printed index.
+ */
+async function mapFromDisk(
+  project: ProjectInfo,
+  mapId: string
+): Promise<{ input: MapPictureInput; withinOf: (entityId: string) => string | undefined }> {
+  const sheet = sheetOf(project.data, mapId)
+  const [pins, shapes, marks, entries] = await Promise.all([
+    api.listMapPins(project.path),
+    api.listMapShapes(project.path),
+    api.listMapMarks(project.path),
+    api.listEntities(project.path)
+  ])
+  const places = new Map(entries.filter((e) => e.type === 'world').map((e) => [e.id, e]))
+  return {
+    input: {
+      mapBounds: sheet.bounds,
+      shapes: recordsOn(shapes, sheet.id, project.data),
+      marks: recordsOn(marks, sheet.id, project.data),
+      pins: recordsOn(pins, sheet.id, project.data).filter((p) => places.has(p.entityId)),
+      nameOf: (id: string) => places.get(id)?.name ?? '',
+      scale: validScale(sheet.scale) ? sheet.scale : undefined
+    },
+    withinOf: (id: string) => {
+      const parent = places.get(id)?.parentId
+      return parent ? places.get(parent)?.name : undefined
+    }
+  }
+}
+
 export const useWyrm = create<WyrmState>((set, get) => {
   /** Marks the open project as having work not yet checkpointed. Resolves the
    *  project itself so the ~20 call sites stay one-liners. */
@@ -1546,6 +1600,7 @@ export const useWyrm = create<WyrmState>((set, get) => {
       // have rewritten that copy's binder to an order it never had.
       boardUndo: null,
       addCardFor: null,
+      mapPrintFor: null,
       // A different project's maps: the last project's map id names nothing
       // here, and drawing stamped with it would vanish onto a map that is not.
       mapId: WORLD_MAP,
@@ -1602,6 +1657,7 @@ export const useWyrm = create<WyrmState>((set, get) => {
     helpMode: false,
     quittingUi: false,
     addCardFor: null,
+    mapPrintFor: null,
     recentProjects: [],
     entities: [],
     entityIndex: buildEntityIndex([]),
@@ -1818,7 +1874,7 @@ export const useWyrm = create<WyrmState>((set, get) => {
       // window stays exactly where the writer put it.
       const openPaths = [...get().openPaths.filter((p) => p !== path), path]
       // A dialog belongs to the window that was in front when it opened.
-      set({ ...target, parked, openPaths, addCardFor: null })
+      set({ ...target, parked, openPaths, addCardFor: null, mapPrintFor: null })
       if (target.stale) {
         // Its files changed under a background sync while it sat parked, so
         // the state just swapped in describes the project as it was before
@@ -2585,25 +2641,31 @@ export const useWyrm = create<WyrmState>((set, get) => {
     async mapPicture(options, mapId = get().mapId) {
       const { project } = get()
       if (!project) return null
-      const sheet = sheetOf(project.data, mapId)
-      // Everything from the one project, as it is on disk: the names too,
-      // since Compile can run before the World Book has been read.
-      const [pins, shapes, marks, entries] = await Promise.all([
-        api.listMapPins(project.path),
-        api.listMapShapes(project.path),
-        api.listMapMarks(project.path),
-        api.listEntities(project.path)
-      ])
-      const places = new Map(entries.filter((e) => e.type === 'world').map((e) => [e.id, e.name]))
-      const input = {
-        mapBounds: sheet.bounds,
-        shapes: recordsOn(shapes, sheet.id, project.data),
-        marks: recordsOn(marks, sheet.id, project.data),
-        pins: recordsOn(pins, sheet.id, project.data).filter((p) => places.has(p.entityId)),
-        nameOf: (id: string) => places.get(id) ?? '',
-        scale: validScale(sheet.scale) ? sheet.scale : undefined
-      }
+      const { input } = await mapFromDisk(project, mapId)
       return mapHasDrawing(input) ? mapPictureSvg(input, options) : null
+    },
+
+    async printMap(options, mapId = get().mapId) {
+      const { project } = get()
+      if (!project) throw new Error('No project is open')
+      const path = project.path
+      // Taken now: another novel may come forward across the awaits below,
+      // and this is the one whose map was asked for.
+      const data = project.data
+      const sheet = sheetOf(data, mapId)
+      const { input, withinOf } = await mapFromDisk(project, mapId)
+      if (!mapHasDrawing(input))
+        throw new Error('Nothing is drawn on the map yet, so there is nothing to print.')
+      // What comes off the printer is a state that can be returned to, as
+      // for the manuscript (F-38).
+      await get().flushSave()
+      const committed = await api.commit(path, 'Auto: before print')
+      if (get().project?.path === path) {
+        clearDirty()
+        if (committed) set({ lastCommitAt: Date.now() })
+      }
+      const page = mapPrintHtml(input, options, { book: data.title, map: sheet.name }, withinOf)
+      return api.printHtml(page.html, { landscape: page.landscape })
     },
 
     async exportMapImage(format, options, mapId = get().mapId) {
@@ -3151,6 +3213,17 @@ export const useWyrm = create<WyrmState>((set, get) => {
 
     closeAddCard() {
       set({ addCardFor: null })
+    },
+
+    openMapPrint() {
+      const path = get().project?.path
+      if (!path) return
+      get().showMap()
+      set({ mapPrintFor: path })
+    },
+
+    closeMapPrint() {
+      set({ mapPrintFor: null })
     },
 
     setHelpMode(on) {
@@ -3893,4 +3966,11 @@ useWyrm.subscribe((now, before) => {
   if (now.addCardFor == null) return
   if (before.mainView.kind === 'corkboard' && now.mainView.kind !== 'corkboard')
     useWyrm.setState({ addCardFor: null })
+})
+
+// Print on the map (F-52) ends with the map, for the same reasons.
+useWyrm.subscribe((now, before) => {
+  if (now.mapPrintFor == null) return
+  if (before.mainView.kind === 'map' && now.mainView.kind !== 'map')
+    useWyrm.setState({ mapPrintFor: null })
 })

@@ -292,7 +292,7 @@ export function renderMarkdown(blocks: CompileBlock[]): string {
 
 /* ---------- html (F-38, for PDF) ---------- */
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -306,7 +306,7 @@ function escapeHtml(text: string): string {
  * data: URL, so a percent-encoded picture inside it was encoded twice over —
  * near three times its size — against Chromium's limit on a URL's length.
  */
-function base64Utf8(text: string): string {
+export function base64Utf8(text: string): string {
   const bytes = new TextEncoder().encode(text)
   let binary = ''
   for (let i = 0; i < bytes.length; i += 0x8000)

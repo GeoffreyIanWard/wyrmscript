@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FocusEvent, JSX, KeyboardEvent } from 'react'
+import type { JSX, KeyboardEvent } from 'react'
 import { DEFAULT_PICTURE_OPTIONS } from '../lib/mapPicture'
 import type { MapPictureOptions } from '../lib/mapPicture'
 import { errorMessage } from '../lib/errors'
+import { usePanelDismiss } from '../lib/usePanelDismiss'
 
 type Format = 'png' | 'svg'
 
@@ -42,25 +43,9 @@ export function MapExportPanel({
   const root = useRef<HTMLDivElement | null>(null)
   useEffect(() => first.current?.focus(), [])
 
-  // Closed by a press anywhere but here or its own button.
-  useEffect(() => {
-    const away = (e: PointerEvent): void => {
-      const t = e.target as Element
-      if (root.current?.contains(t) || t.closest?.(toggle)) return
-      onClose(undefined, false)
-    }
-    document.addEventListener('pointerdown', away)
-    return () => document.removeEventListener('pointerdown', away)
-  }, [toggle, onClose])
-
-  // And by Tab or a click taking focus somewhere else; not by the window
-  // losing focus (a save dialog, ⌘Tab), which leaves it where it was.
-  const onBlur = (e: FocusEvent<HTMLDivElement>): void => {
-    const to = e.relatedTarget as Element | null
-    if (to && (root.current?.contains(to) || to.closest?.(toggle))) return
-    if (!to && !document.hasFocus()) return
-    if (!busy) onClose(undefined, false)
-  }
+  // Closed by a press anywhere but here or its own button, or focus going
+  // elsewhere; not by the window losing focus to the save dialog.
+  const onBlur = usePanelDismiss(root, toggle, busy, () => onClose(undefined, false))
 
   const run = (): void => {
     if (busy) return
@@ -99,7 +84,7 @@ export function MapExportPanel({
       <span>{label}</span>
     </button>
   )
-  const check = (key: keyof MapPictureOptions, label: string): JSX.Element => (
+  const check = (key: 'trim' | 'grid' | 'scaleBar', label: string): JSX.Element => (
     <button
       type="button"
       role="checkbox"

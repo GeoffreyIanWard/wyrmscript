@@ -16,6 +16,7 @@ import { useWyrm } from '../store'
 import { StampGlyph, StampPalette } from './StampPalette'
 import { MapScalePanel } from './MapScalePanel'
 import { MapExportPanel } from './MapExportPanel'
+import { MapPrintPanel } from './MapPrintPanel'
 import { drawnExtent } from '../lib/mapPicture'
 import { hasSheet, recordsOn, sheetOf } from '../lib/mapSheets'
 import { MapTabs } from './MapTabs'
@@ -208,6 +209,12 @@ function MapSheetView({
   const setMapBounds = useWyrm((s) => s.setMapBounds)
   const setMapScale = useWyrm((s) => s.setMapScale)
   const exportMapImage = useWyrm((s) => s.exportMapImage)
+  const printMap = useWyrm((s) => s.printMap)
+  // Print is the store's (⌘P and File → Print Map… open it from anywhere),
+  // shown only on the novel it was opened for.
+  const printOpen = useWyrm((s) => s.mapPrintFor != null && s.mapPrintFor === s.project?.path)
+  const openMapPrint = useWyrm((s) => s.openMapPrint)
+  const closeMapPrint = useWyrm((s) => s.closeMapPrint)
   const showEntity = useWyrm((s) => s.showEntity)
   const selectDoc = useWyrm((s) => s.selectDoc)
   const allShapes = useWyrm((s) => s.mapShapes)
@@ -274,6 +281,10 @@ function MapSheetView({
     return (placeIds.has(entityId) && entities.find((e) => e.id === entityId)?.name) || '(deleted)'
   }
   const isOrphan = (pin: MapPin): boolean => !placeIds.has(pin.entityId)
+  // What the picture would draw — for Export and Print alike: a place whose
+  // entry has gone is left out of it, so it does not count.
+  const nothingDrawn =
+    mapShapes.length + mapMarks.length === 0 && !mapPins.some((p) => placeIds.has(p.entityId))
 
   /* ---------- where the writer is looking ---------- */
 
@@ -572,6 +583,7 @@ function MapSheetView({
   const [scaleOpen, setScaleOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const exportButton = useRef<HTMLButtonElement | null>(null)
+  const printButton = useRef<HTMLButtonElement | null>(null)
   // The route's length in map pixels, out to the pointer — null until there
   // are two points to measure between.
   const routeNow = !routeDone && hover && route.length > 0 ? [...route, hover] : route
@@ -622,6 +634,7 @@ function MapSheetView({
     setSceneList(null)
     setScaleOpen(false)
     setExportOpen(false)
+    closeMapPrint()
     setRoute([])
     setRouteDone(false)
     setPaletteOpen(false)
@@ -1644,11 +1657,29 @@ function MapSheetView({
             aria-expanded={exportOpen}
             onClick={() => {
               setScaleOpen(false)
+              closeMapPrint()
               setExportOpen((o) => !o)
             }}
           >
             <span className="board-tool-pin" aria-hidden="true" />
             <span>Export…</span>
+          </button>
+          <button
+            ref={printButton}
+            type="button"
+            className="board-tool map-print-toggle"
+            data-help="map-print"
+            aria-haspopup="dialog"
+            aria-expanded={printOpen}
+            onClick={() => {
+              setScaleOpen(false)
+              setExportOpen(false)
+              if (printOpen) closeMapPrint()
+              else openMapPrint()
+            }}
+          >
+            <span className="board-tool-pin" aria-hidden="true" />
+            <span>Print…</span>
           </button>
         </span>
         {/* Hung from the bar, not from its button: the bar wraps, and a
@@ -1656,12 +1687,7 @@ function MapSheetView({
         {exportOpen && (
           <MapExportPanel
             hasScale={scale != null}
-            // What the picture would draw: a place whose entry has gone is
-            // left out of it, so it does not count.
-            empty={
-              mapShapes.length + mapMarks.length === 0 &&
-              !mapPins.some((p) => placeIds.has(p.entityId))
-            }
+            empty={nothingDrawn}
             toggle=".map-export-toggle"
             onExport={exportMapImage}
             onClose={(written, focus) => {
@@ -1669,6 +1695,19 @@ function MapSheetView({
               // The hint is one line: the file's name, not a path it cuts off.
               if (written) setNotice(`Map written: ${written.split(/[\\/]/).pop()}.`)
               if (focus) afterKeysUp(() => exportButton.current?.focus({ preventScroll: true }))
+            }}
+          />
+        )}
+        {printOpen && (
+          <MapPrintPanel
+            hasScale={scale != null}
+            empty={nothingDrawn}
+            toggle=".map-print-toggle"
+            onPrint={(options) => printMap(options, sheet.id)}
+            onClose={(printed, focus) => {
+              closeMapPrint()
+              if (printed) setNotice('Map sent to the printer.')
+              if (focus) afterKeysUp(() => printButton.current?.focus({ preventScroll: true }))
             }}
           />
         )}
@@ -1738,6 +1777,7 @@ function MapSheetView({
             aria-expanded={scaleOpen}
             onClick={() => {
               setExportOpen(false)
+              closeMapPrint()
               setScaleOpen((o) => !o)
             }}
           >
@@ -1794,6 +1834,7 @@ function MapSheetView({
               // Measure first: choosing a tool closes the scale panel.
               if (tool !== 'measure') chooseTool('measure')
               setExportOpen(false)
+              closeMapPrint()
               setScaleOpen(true)
             }}
           >
