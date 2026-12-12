@@ -24,6 +24,8 @@ type MenuBarProps = {
   onSaveTo: () => void
   /** F-50 step 3: the drawer's Restore from tab. */
   onRestoreFrom: () => void
+  /** I-24: the New Project window — blank, from GitHub or from a backup. */
+  onNewProject: () => void
   onStats: () => void
   /** F-34: the browse-by-tag page. */
   onBrowseTags: () => void
@@ -52,6 +54,7 @@ export function MenuBar({
   onCompile,
   onPrint,
   onSaveTo,
+  onNewProject,
   onStats,
   onBrowseTags,
   onTimeline,
@@ -90,9 +93,6 @@ export function MenuBar({
   const padEditor = useWyrm((s) => s.padEditor)
   const helpMode = useWyrm((s) => s.helpMode)
   const editor = useWyrm((s) => s.editor)
-  const newProjectAction = (): void => {
-    void useWyrm.getState().newProject('')
-  }
   const hasProject = Boolean(project)
   const hasDoc = Boolean(useWyrm((s) => s.activeDoc))
   /** The editor Edit's Undo and formatting act on: the page's on the page,
@@ -188,22 +188,13 @@ export function MenuBar({
           action: () => onVersionDialog('variants')
         },
         { kind: 'sep' },
-        { kind: 'item', label: 'New Project…', action: newProjectAction },
+        // I-24: a choice first — blank, from GitHub or from a backup.
+        { kind: 'item', label: 'New Project…', action: onNewProject },
         {
           kind: 'item',
           label: 'Open Project…',
           shortcut: '⌘O',
           action: () => void useWyrm.getState().openProject()
-        },
-        {
-          // F-41: opens alongside rather than replacing. Only offered when
-          // there is something to open it alongside of — with no project open
-          // it would be an identical second copy of the item above.
-          kind: 'item',
-          label: 'Open in New Window…',
-          shortcut: '⇧⌘O',
-          disabled: !hasProject,
-          action: () => void useWyrm.getState().openAnotherProject()
         },
         { kind: 'sep' },
         {

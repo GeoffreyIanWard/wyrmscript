@@ -4,6 +4,7 @@ import type { GithubAccount, GithubRepo } from '../../../shared/types'
 import { api } from '../lib/api'
 import { useWyrm } from '../store'
 import { errorMessage } from '../lib/errors'
+import { afterKeysUp } from '../lib/keys'
 import { GitHubSignIn } from './GitHubSignIn'
 
 /**
@@ -26,7 +27,12 @@ import { GitHubSignIn } from './GitHubSignIn'
  *
  * The folder is chosen *after* this, by the native picker in the main
  * process, because that is the only picker that can offer the real
- * filesystem — the same split restore uses.
+ * filesystem — the same split restore uses. Only the folder: the project is
+ * named for the novel inside it (I-24).
+ *
+ * **A space already on this computer** is said so before anything is
+ * fetched, with the copy that is here to open — a second copy is still one
+ * press away, but never made by mistake.
  */
 export function BringDownPanel({
   onBroughtDown,
@@ -38,6 +44,10 @@ export function BringDownPanel({
   onBusy?: (busy: boolean) => void
 }): JSX.Element {
   const cloneFromGithub = useWyrm((s) => s.cloneFromGithub)
+  const openAdditionalProject = useWyrm((s) => s.openAdditionalProject)
+  // The project here already linked to the space asked for, and its address.
+  const [here, setHere] = useState<{ path: string; title: string; address: string } | null>(null)
+  const openHere = useRef<HTMLButtonElement | null>(null)
   const [account, setAccount] = useState<GithubAccount | null>(null)
   const [justSignedIn, setJustSignedIn] = useState(false)
   const [repos, setRepos] = useState<GithubRepo[] | null>(null)
@@ -81,11 +91,21 @@ export function BringDownPanel({
       .catch((err) => live.current && setListError(errorMessage(err)))
   }, [])
 
-  const bringDown = async (address: string): Promise<void> => {
+  const bringDown = async (address: string, secondCopy = false): Promise<void> => {
     if (!address.trim() || busy) return
     setBusy(true)
     setError(null)
+    setHere(null)
     try {
+      if (!secondCopy) {
+        const found = await api.projectWithRemote(address.trim())
+        if (found) {
+          if (!live.current) return
+          setHere({ ...found, address: address.trim() })
+          afterKeysUp(() => openHere.current?.focus())
+          return
+        }
+      }
       const opened = await cloneFromGithub(address.trim())
       // Cancelling the folder picker is not a failure — it leaves the dialog
       // exactly as it was, ready for another go.
@@ -179,14 +199,42 @@ export function BringDownPanel({
           </button>
         </div>
         <div className="dialog-hint">
-          You will be asked where to keep it. It arrives already connected, so it syncs from then
-          on.
+          It is named for the novel inside, so you will only be asked which folder to keep it in. It
+          arrives already connected, so it syncs from then on.
           {account != null &&
             account.login == null &&
             ' A private one needs you signed in above first.'}
         </div>
       </fieldset>
-      {error != null && <div className="dialog-error">{error}</div>}
+      {here != null && (
+        <div className="error-text bring-down-here" role="alert">
+          <div>
+            “{here.title}” from this space is already on this computer, in {here.path}.
+          </div>
+          <div className="dialog-buttons">
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => void bringDown(here.address, true)}
+            >
+              Bring Down a Second Copy…
+            </button>
+            <button
+              type="button"
+              className="btn default"
+              ref={openHere}
+              disabled={busy}
+              onClick={() => {
+                void openAdditionalProject(here.path).then(onBroughtDown)
+              }}
+            >
+              Open It
+            </button>
+          </div>
+        </div>
+      )}
+      {error != null && <div className="error-text">{error}</div>}
     </>
   )
 }

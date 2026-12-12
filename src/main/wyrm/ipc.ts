@@ -80,6 +80,7 @@ import {
 import { backupNameFor, backupToAll, restoreBackup } from './backup'
 import { checkSaveLocations } from './saveCheck'
 import { cloneProject } from './clone'
+import { arriveNamed, folderNameFor, freeProjectPath, projectWithRemote } from './projectPlace'
 import { dailyStats } from './stats'
 import {
   clearRemote,
@@ -96,6 +97,28 @@ function focusedWindow(): BrowserWindow | undefined {
   return BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
 }
 
+/**
+ * I-24: the one question a new project asks — which folder it goes in. Its
+ * own folder is made inside, named for the novel, so the picker is a folder
+ * picker with nothing to type: a name field invites a wrong name for a
+ * project that already has one.
+ */
+async function chooseFolder(
+  win: BrowserWindow,
+  title: string,
+  message: string,
+  buttonLabel: string
+): Promise<string | null> {
+  const result = await dialog.showOpenDialog(win, {
+    title,
+    message,
+    defaultPath: app.getPath('documents'),
+    buttonLabel,
+    properties: ['openDirectory', 'createDirectory']
+  })
+  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0]
+}
+
 async function rememberProject(path: string, title: string): Promise<void> {
   await writeSettings({ lastProjectPath: path })
   await touchRecentProject(path, title)
@@ -105,17 +128,17 @@ export function registerIpc(): void {
   ipcMain.handle('project:create', async (_e, title: string) => {
     const win = focusedWindow()
     if (!win) return null
-    const result = await dialog.showSaveDialog(win, {
-      title: 'New WyrmStar Project',
-      // Absolute default: a relative path would resolve against the app's
-      // working directory (the repo, in dev) instead of somewhere sensible.
-      defaultPath: join(app.getPath('documents'), `${title || 'My Novel'}.wyrm`),
-      buttonLabel: 'Create',
-      properties: ['createDirectory']
-    })
-    if (result.canceled || !result.filePath) return null
-    const path = result.filePath.endsWith('.wyrm') ? result.filePath : `${result.filePath}.wyrm`
-    const info = await createProject(path, title || basename(path, '.wyrm'))
+    // The title was typed in the app; here only where it lives (I-24).
+    const named = (typeof title === 'string' ? title : '').trim() || 'Untitled Novel'
+    const dir = await chooseFolder(
+      win,
+      'New WyrmStar Project',
+      `Choose a folder for “${named}”. It gets a folder of its own inside.`,
+      'Create Here'
+    )
+    if (!dir) return null
+    const path = await freeProjectPath(dir, folderNameFor(named))
+    const info = await createProject(path, named)
     await rememberProject(path, info.data.title)
     return info
   })
@@ -380,17 +403,16 @@ export function registerIpc(): void {
       dialog.showErrorBox('Not a WyrmStar backup', 'That folder is not a backup repository.')
       return null
     }
-    const destination = await dialog.showSaveDialog(win, {
-      title: 'Restore As New Project',
-      defaultPath: join(app.getPath('documents'), basename(source).replace(/\.git$/, '')),
-      buttonLabel: 'Restore',
-      properties: ['createDirectory']
-    })
-    if (destination.canceled || !destination.filePath) return null
-    const path = destination.filePath.endsWith('.wyrm')
-      ? destination.filePath
-      : `${destination.filePath}.wyrm`
-    const data = await restoreBackup(source, path)
+    // Named for the novel inside, not asked (I-24): beside the original it
+    // becomes "Title 2", never a name typed wrong.
+    const dir = await chooseFolder(
+      win,
+      'Restore As New Project',
+      'Choose a folder for the restored copy. It gets a folder of its own inside, named for the novel.',
+      'Restore Here'
+    )
+    if (!dir) return null
+    const { path, data } = await arriveNamed(dir, (working) => restoreBackup(source, working))
     await rememberProject(path, data.title)
     return { path, data }
   })
@@ -411,22 +433,38 @@ export function registerIpc(): void {
     if (!win) return null
     const address = (url ?? '').trim()
     if (!address) throw new Error('No address was given.')
-    const suggested = basename(address.replace(/\.git$/, '')) || 'novel'
-    const destination = await dialog.showSaveDialog(win, {
-      title: 'Bring Down As New Project',
-      defaultPath: join(app.getPath('documents'), suggested),
-      buttonLabel: 'Bring It Down',
-      properties: ['createDirectory']
-    })
-    if (destination.canceled || !destination.filePath) return null
-    const path = destination.filePath.endsWith('.wyrm')
-      ? destination.filePath
-      : `${destination.filePath}.wyrm`
-
-    const data = await cloneProject(path, address, transport)
+    // Named for the novel inside, not for the space on GitHub (whatever was
+    // typed when it was made) and not asked for (I-24): the title is read
+    // from the project as it arrives.
+    const dir = await chooseFolder(
+      win,
+      'Bring Down As New Project',
+      'Choose a folder for the novel. It gets a folder of its own inside, named for it.',
+      'Bring It Down Here'
+    )
+    if (!dir) return null
+    const { path, data } = await arriveNamed(dir, (working) =>
+      cloneProject(working, address, transport)
+    )
+    // Linked by its final path: sync settings are kept by path.
     await writeSyncProject(path, { mode: 'github' })
     await rememberProject(path, data.title)
     return { path, data }
+  })
+
+  /**
+   * I-24: the project on this computer already linked to that space, if one
+   * is — so bringing it down again offers to open the copy that is here
+   * rather than making a second by mistake.
+   */
+  ipcMain.handle('project:withRemote', async (_e, url: string) => {
+    const recents = await readRecentProjects()
+    const path = await projectWithRemote(
+      typeof url === 'string' ? url : '',
+      recents.map((r) => r.path)
+    )
+    if (!path) return null
+    return { path, title: recents.find((r) => r.path === path)?.title ?? basename(path, '.wyrm') }
   })
 
   ipcMain.handle('github:repos', async () => {

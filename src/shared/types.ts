@@ -1276,6 +1276,12 @@ export interface WyrmApi {
    * Resolves null when the writer cancels the folder picker.
    */
   cloneProject(url: string): Promise<ProjectInfo | null>
+  /**
+   * I-24: the project on this computer already linked to that space, if one
+   * is (by its remote's address), so bringing it down again can offer to
+   * open it instead. Null when none is.
+   */
+  projectWithRemote(url: string): Promise<{ path: string; title: string } | null>
 
   getSyncStatus(path: string): Promise<SyncStatus>
   /** One-time app setup: the GitHub OAuth app's client id (public, not a secret). */
