@@ -285,7 +285,8 @@ interface WyrmState {
   focusProject(path: string): Promise<void>
   /** Open a project *alongside* the current one rather than replacing it. */
   openAdditionalProject(path: string): Promise<void>
-  /** Ask for a project with the native picker and open it in its own window. */
+  /** Ask for a project with the native picker and open it in its own window
+   *  — as Open Project… now does too (I-24), kept for ⇧⌘O. */
   openAnotherProject(): Promise<void>
   activeId: string | null
   activeDoc: DocFile | null
@@ -353,7 +354,11 @@ interface WyrmState {
   padEditor: Editor | null
 
   boot(): Promise<void>
-  newProject(title: string): Promise<void>
+  /** A blank novel with this title, in the folder the writer picks, opened
+   *  beside whatever is open (I-24). False if they cancelled the picker. */
+  newProject(title: string): Promise<boolean>
+  /** Ask for a project with the native picker and open it beside whatever
+   *  is open — or bring it forward, if it is open already. */
   openProject(): Promise<void>
   /** F-24: open a project from the Welcome screen's recents list. */
   openRecentProject(path: string): Promise<void>
@@ -1887,16 +1892,7 @@ export const useWyrm = create<WyrmState>((set, get) => {
     },
 
     async openAnotherProject() {
-      // Uses the info the picker already returned rather than re-opening by
-      // path, which would read the project off disk a second time.
-      const info = await api.openProject()
-      if (!info) return
-      if (get().project?.path === info.path) return
-      if (get().parked[info.path]) {
-        await get().focusProject(info.path)
-        return
-      }
-      await loadProject(info, true)
+      await get().openProject()
     },
 
     async openAdditionalProject(path) {
@@ -1914,12 +1910,25 @@ export const useWyrm = create<WyrmState>((set, get) => {
 
     async newProject(title) {
       const info = await api.createProject(title)
-      if (info) await loadProject(info)
+      // Beside whatever is open, never in place of it (I-24), as a restore
+      // or a project brought down from GitHub is: closing the others would
+      // dispose their runtimes for a project nobody asked to lose.
+      if (!info) return false
+      await loadProject(info, true)
+      return true
     },
 
     async openProject() {
+      // Uses the info the picker already returned rather than re-opening by
+      // path, which would read the project off disk a second time.
       const info = await api.openProject()
-      if (info) await loadProject(info)
+      if (!info) return
+      if (get().project?.path === info.path) return
+      if (get().parked[info.path]) {
+        await get().focusProject(info.path)
+        return
+      }
+      await loadProject(info, true)
     },
 
     async openRecentProject(path) {

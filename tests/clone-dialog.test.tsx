@@ -113,7 +113,7 @@ describe('bringing a project down', () => {
     })
 
     await waitFor(() =>
-      expect(document.querySelector('.dialog-error')?.textContent).toContain(
+      expect(document.querySelector('.error-text')?.textContent).toContain(
         'does not contain a WyrmStar project'
       )
     )
@@ -133,7 +133,7 @@ describe('bringing a project down', () => {
     })
 
     expect(onClose).not.toHaveBeenCalled()
-    expect(document.querySelector('.dialog-error')).toBeNull()
+    expect(document.querySelector('.error-text')).toBeNull()
   })
 
   it('closes once the project is open', async () => {

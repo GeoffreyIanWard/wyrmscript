@@ -967,6 +967,10 @@ export function createMockApi(): WyrmApi {
       // Needs a real repository and a real disk, like restoring does.
       return null
     },
+    async projectWithRemote(): Promise<{ path: string; title: string } | null> {
+      // Nothing in the preview is linked to GitHub.
+      return null
+    },
     async exportFile(defaultName: string): Promise<string | null> {
       // No save dialog and no disk in the browser preview — the compile
       // dialog's preview pane is where the output is actually inspected.
