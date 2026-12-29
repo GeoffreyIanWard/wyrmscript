@@ -4,6 +4,7 @@ import {
   clientIdOf,
   createPrivateRepo,
   fetchGithubLogin,
+  listNovelRepos,
   LOGIN_ATTEMPTS,
   POLL_MARGIN_MS,
   createDeviceSignIn,
@@ -353,6 +354,76 @@ describe('api calls', () => {
   it('explains a name collision instead of failing generically', async () => {
     const { fetchFn } = scriptedFetch([{ status: 422, json: {} }])
     await expect(createPrivateRepo('tok', 'novel', fetchFn)).rejects.toThrow(/already exists/)
+  })
+})
+
+describe('the novels on an account (I-26)', () => {
+  const NOVEL = JSON.stringify({ version: 1, title: 'Winter', binder: [], trash: [] })
+  const repo = (fullName: string): unknown => ({
+    name: fullName.split('/')[1],
+    full_name: fullName,
+    clone_url: `https://github.com/${fullName}.git`,
+    private: true,
+    pushed_at: '2026-12-29T00:00:00Z'
+  })
+  /** GitHub, as far as this asks it: pages of repositories, and each one's project.json. */
+  function github(
+    pages: unknown[][],
+    files: Record<string, string | number | Error>
+  ): { fetchFn: (url: string, init?: RequestInit) => Promise<Response>; most: () => number } {
+    let now = 0
+    let most = 0
+    return {
+      most: () => most,
+      fetchFn: async (url) => {
+        const { pathname, searchParams } = new URL(url)
+        if (pathname === '/user/repos') {
+          return new Response(JSON.stringify(pages[Number(searchParams.get('page') ?? 1) - 1]))
+        }
+        const name = /^\/repos\/(.+)\/contents\/project\.json$/.exec(pathname)![1]
+        // The line of work a novel is brought down from, whatever the default is.
+        expect(searchParams.get('ref')).toBe('main')
+        most = Math.max(most, ++now)
+        await new Promise((r) => setTimeout(r, 1))
+        now--
+        const file = files[name] ?? 404
+        if (file instanceof Error) throw file
+        return typeof file === 'number'
+          ? new Response('{}', { status: file })
+          : new Response(file, { status: 200 })
+      }
+    }
+  }
+  const names = async (g: ReturnType<typeof github>): Promise<string[]> =>
+    (await listNovelRepos('tok', g.fetchFn)).map((r) => r.fullName)
+
+  it('are only the repositories with a WyrmStar project in them, in GitHub’s order', async () => {
+    const all = ['me/code', 'me/winter', 'me/website', 'me/broken', 'me/empty', 'co/isle']
+    const g = github([all.map(repo)], {
+      'me/winter': NOVEL,
+      'co/isle': NOVEL,
+      // Other tools keep a project.json too.
+      'me/website': '{"name":"website","targets":{}}',
+      'me/broken': '{',
+      'me/empty': 409
+    })
+    expect(await names(g)).toEqual(['me/winter', 'co/isle'])
+  })
+
+  it('keep one GitHub could not be asked about, rather than hide a novel', async () => {
+    const g = github([['me/a', 'me/b', 'me/c', 'me/d'].map(repo)], {
+      'me/a': 500,
+      'me/b': new Error('timed out'),
+      'me/c': 403
+    })
+    expect(await names(g)).toEqual(['me/a', 'me/b', 'me/c'])
+  })
+
+  it('are found past the first hundred repositories, a few asked at a time', async () => {
+    const page = Array.from({ length: 100 }, (_, i) => repo(`me/code-${i}`))
+    const g = github([page, [repo('me/old-novel')]], { 'me/old-novel': NOVEL })
+    expect(await names(g)).toEqual(['me/old-novel'])
+    expect(g.most()).toBeLessThanOrEqual(10)
   })
 })
 

@@ -8,8 +8,8 @@ import { afterKeysUp } from '../lib/keys'
 import { GitHubSignIn } from './GitHubSignIn'
 
 /**
- * Bring a project down from GitHub (F-43): the account's spaces as a list,
- * and a field for an address. Shared by the welcome screen's dialog (a new
+ * Bring a project down from GitHub (F-43): the account's novels as a list
+ * (only the spaces that hold one, I-26), and a field for an address. Shared by the welcome screen's dialog (a new
  * computer has no project open, so no Save To drawer) and the drawer's
  * Restore from tab (F-50 step 3).
  *
@@ -134,12 +134,12 @@ export function BringDownPanel({
   return (
     <>
       <fieldset>
-        <legend>Your spaces on GitHub</legend>
+        <legend>Your novels on GitHub</legend>
         {account == null && listError == null && <div className="dialog-hint">Looking…</div>}
         {account != null && account.login == null && (
           <>
             <div className="dialog-hint" style={{ marginTop: 0 }}>
-              Sign in to see your spaces here. It is also how this computer reaches a private one —
+              Sign in to see your novels here. It is also how this computer reaches a private one —
               and every space WyrmStar makes is private.
             </div>
             <GitHubSignIn
@@ -163,14 +163,14 @@ export function BringDownPanel({
           </div>
         )}
         {account?.login != null && repos == null && listError == null && (
-          <div className="dialog-hint">Looking…</div>
+          <div className="dialog-hint">Looking for your novels…</div>
         )}
         {listError != null && (
           <div className="dialog-hint">{listError} You can still paste an address below.</div>
         )}
         {repos != null && repos.length === 0 && (
           <div className="dialog-hint">
-            This account has no spaces in it yet. Paste an address below instead.
+            No WyrmStar novels on this account yet. Paste an address below instead.
           </div>
         )}
         {repos != null && repos.length > 0 && (

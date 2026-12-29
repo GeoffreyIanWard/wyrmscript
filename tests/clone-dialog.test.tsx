@@ -54,6 +54,14 @@ describe('bringing a project down', () => {
     expect(document.querySelector('.row-title')?.textContent).toBe('demo/winter')
   })
 
+  it('says so when the account holds no novels', async () => {
+    vi.spyOn(api, 'listGithubRepos').mockResolvedValue([])
+    await renderDialog()
+    await waitFor(() =>
+      expect(document.body.textContent).toContain('No WyrmStar novels on this account yet.')
+    )
+  })
+
   it('brings one down when it is picked', async () => {
     vi.spyOn(api, 'listGithubRepos').mockResolvedValue(repos)
     const clone = vi.spyOn(api, 'cloneProject').mockResolvedValue(null)

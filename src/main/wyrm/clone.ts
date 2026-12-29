@@ -3,6 +3,7 @@ import { promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
 import git from 'isomorphic-git'
 import type { ProjectData } from '../../shared/types'
+import { isProjectFile } from './projectFile'
 import { setRemoteUrl, type SyncTransport } from './sync'
 
 /**
@@ -69,7 +70,7 @@ export async function cloneProject(
     await git.checkout({ fs, dir: destPath, ref: 'main', force: true })
 
     const raw = await fsp.readFile(join(destPath, 'project.json'), 'utf8').catch(() => null)
-    if (raw == null) {
+    if (raw == null || !isProjectFile(raw)) {
       throw new Error('That GitHub copy does not contain a WyrmStar project.')
     }
     return JSON.parse(raw) as ProjectData

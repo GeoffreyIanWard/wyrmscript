@@ -1,4 +1,6 @@
 import type { GithubRepo, SignInPoll } from '../../shared/types'
+import { isProjectFile } from './projectFile'
+
 /**
  * GitHub OAuth device flow (brief §7): the writer signs in once by typing a
  * short code into github.com — no tokens pasted, no client secret anywhere.
@@ -211,19 +213,21 @@ export async function fetchGithubLogin(token: string, fetchFn: FetchLike = fetch
 }
 
 /**
- * The signed-in account's repositories, most recently pushed first (F-43).
+ * One page of the signed-in account's repositories, most recently pushed
+ * first (F-43).
  *
  * No new permission: `createPrivateRepo` already uses this endpoint, so the
  * token the writer has already granted covers reading the list. Asks for
  * everything the account can push to — a novel may well live in a repository
  * the writer was added to rather than one they own.
  */
-export async function listUserRepos(
+async function listUserRepos(
   token: string,
-  fetchFn: FetchLike = fetch
+  page: number,
+  fetchFn: FetchLike
 ): Promise<GithubRepo[]> {
   const response = await fetchFn(
-    `${API}/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator`,
+    `${API}/user/repos?per_page=${REPOS_PER_PAGE}&page=${page}&sort=pushed&affiliation=owner,collaborator`,
     {
       headers: apiHeaders(token)
     }
@@ -237,15 +241,67 @@ export async function listUserRepos(
     pushed_at?: string
     updated_at?: string
   }[]
-  return data
-    .filter((r) => r.name && r.clone_url)
-    .map((r) => ({
-      name: r.name as string,
-      fullName: r.full_name ?? (r.name as string),
-      cloneUrl: r.clone_url as string,
-      private: Boolean(r.private),
-      updatedAt: r.pushed_at ?? r.updated_at ?? ''
-    }))
+  return data.map((r) => ({
+    name: r.name ?? '',
+    fullName: r.full_name ?? r.name ?? '',
+    cloneUrl: r.clone_url ?? '',
+    private: Boolean(r.private),
+    updatedAt: r.pushed_at ?? r.updated_at ?? ''
+  }))
+}
+
+const REPOS_PER_PAGE = 100
+/** A limit on the asking, not one an account is expected to reach. */
+const MAX_REPO_PAGES = 10
+/** How many repositories are looked into at once. */
+const LOOKS_AT_ONCE = 8
+const LOOK_TIMEOUT_MS = 10_000
+
+/**
+ * Whether a repository holds a novel: a WyrmStar `project.json` on `main`,
+ * the line a project is brought down from. One GitHub could not be asked
+ * about is taken to: listing something that is then refused costs a press,
+ * while leaving a novel out looks like losing it.
+ */
+async function holdsNovel(token: string, repo: GithubRepo, fetchFn: FetchLike): Promise<boolean> {
+  try {
+    const response = await fetchFn(`${API}/repos/${repo.fullName}/contents/project.json?ref=main`, {
+      headers: { ...apiHeaders(token), Accept: 'application/vnd.github.raw+json' },
+      signal: AbortSignal.timeout(LOOK_TIMEOUT_MS)
+    })
+    // No such file, no such line of work, or nothing in it at all.
+    if (response.status === 404 || response.status === 409) return false
+    return response.ok ? isProjectFile(await response.text()) : true
+  } catch {
+    return true
+  }
+}
+
+/**
+ * The signed-in account's novels, most recently pushed first (I-26). It used
+ * to be every repository, and a writer who also keeps code on GitHub had to
+ * find the novel among projects this app cannot open.
+ */
+export async function listNovelRepos(
+  token: string,
+  fetchFn: FetchLike = fetch
+): Promise<GithubRepo[]> {
+  const repos: GithubRepo[] = []
+  for (let page = 1; page <= MAX_REPO_PAGES; page++) {
+    const found = await listUserRepos(token, page, fetchFn)
+    repos.push(...found.filter((r) => r.name && r.cloneUrl))
+    if (found.length < REPOS_PER_PAGE) break
+  }
+  const novels: boolean[] = []
+  let next = 0
+  const look = async (): Promise<void> => {
+    while (next < repos.length) {
+      const i = next++
+      novels[i] = await holdsNovel(token, repos[i], fetchFn)
+    }
+  }
+  await Promise.all(Array.from({ length: LOOKS_AT_ONCE }, look))
+  return repos.filter((_, i) => novels[i])
 }
 
 /** Create the project's private home on GitHub. Returns the clone URL. */

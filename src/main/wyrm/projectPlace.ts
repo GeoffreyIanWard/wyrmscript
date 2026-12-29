@@ -2,6 +2,7 @@ import { promises as fsp } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import type { ProjectData } from '../../shared/types'
+import { isProjectFile } from './projectFile'
 import { getRemoteUrl } from './sync'
 
 /**
@@ -81,12 +82,7 @@ export async function enclosingProject(dir: string): Promise<string | null> {
   for (let at = dir; ; at = dirname(at)) {
     const raw = await fsp.readFile(join(at, 'project.json'), 'utf8').catch(() => null)
     if (raw != null) {
-      if (at.toLowerCase().endsWith(WYRM)) return at
-      try {
-        if (Array.isArray((JSON.parse(raw) as Partial<ProjectData> | null)?.binder)) return at
-      } catch {
-        // Not ours, as far as anyone can tell.
-      }
+      if (at.toLowerCase().endsWith(WYRM) || isProjectFile(raw)) return at
     }
     if (dirname(at) === at) return null
   }

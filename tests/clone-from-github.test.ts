@@ -146,6 +146,9 @@ describe('bringing a project down from its remote', () => {
     await git.init({ fs, dir: work, defaultBranch: 'main' })
     await fsp.writeFile(join(work, 'README.md'), '# not a novel\n')
     await git.add({ fs, dir: work, filepath: 'README.md' })
+    // Another tool's project.json does not make it one (I-26).
+    await fsp.writeFile(join(work, 'project.json'), '{"name":"website"}')
+    await git.add({ fs, dir: work, filepath: 'project.json' })
     await git.commit({
       fs,
       dir: work,

@@ -212,7 +212,7 @@ export interface GithubAccount {
   login: string | null
 }
 
-/** A repository on the signed-in GitHub account (F-43). */
+/** A novel's repository on the signed-in GitHub account (F-43). */
 export interface GithubRepo {
   name: string
   /** `owner/name`, which is what the writer recognises. */
@@ -1267,7 +1267,7 @@ export interface WyrmApi {
   backupNow(path: string): Promise<BackupRun>
   /** Pick a backup and a destination, then open the restored project. Null if cancelled. */
   restoreFromBackup(): Promise<ProjectInfo | null>
-  /** F-43: the signed-in account's repositories, newest first. */
+  /** F-43: the signed-in account's repositories that hold a novel, newest first. */
   listGithubRepos(): Promise<GithubRepo[]>
   getGithubAccount(): Promise<GithubAccount>
   setGithubClientId(clientId: string): Promise<GithubAccount>
