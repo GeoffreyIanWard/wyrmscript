@@ -33,6 +33,10 @@ Retro desktop word processor for long-form fiction. WordStar focus, Scrivener st
 
 **Do not gate a release on `gh run watch --exit-status`** — it exited 0 on the v0.3.0 run even though the macOS job had failed. Check `gh run view <id>` and confirm the asset list matches the previous release's, name for name.
 
+### Trying the latest develop
+
+Every merge to `develop` runs the **Test build** workflow, which keeps a Windows app and a Mac disk image on the run's page for two weeks. Never run the Release workflow by hand for this: it uploads over the published release's files.
+
 ## Architecture
 
 - `src/main/wyrm/` — project format, isomorphic-git operations, IPC handlers, settings. Pure Node; keep it Electron-free where practical so it stays unit-testable (`project.ts` and `git.ts` are imported directly by tests).
