@@ -90,8 +90,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: '⌘N', what: 'New document' },
       { keys: '⇧⌘N', what: 'New folder' },
-      { keys: '⌘O', what: 'Open a project' },
-      { keys: '⇧⌘O', what: 'Open another alongside' },
+      { keys: '⌘O', what: 'Open a project, beside any already open' },
+      { keys: '⇧⌘O', what: 'Open a project (as ⌘O)' },
       { keys: '⇧⌘E', what: 'Compile the manuscript' },
       { keys: '⌘P', what: 'Print the manuscript, or the map while it is in front' },
       { keys: '⇧⌘S', what: 'Writing stats' },

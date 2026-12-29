@@ -15,6 +15,16 @@ export function Welcome({ onCloneFromGithub }: { onCloneFromGithub: () => void }
   const recentProjects = useWyrm((s) => s.recentProjects)
   const loadRecentProjects = useWyrm((s) => s.loadRecentProjects)
   const [title, setTitle] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  // Named by its title, here; only the folder is asked for (I-24). A press
+  // with no title says why rather than doing nothing.
+  const create = (): void => {
+    if (title.trim() === '') {
+      setProblem('Give your novel a title first. Its folder is named for it.')
+      return
+    }
+    void newProject(title.trim())
+  }
 
   // F-24: Welcome only ever renders with no project open, which is exactly
   // when the recents list can have gone stale (closing a project, or a
@@ -65,16 +75,27 @@ export function Welcome({ onCloneFromGithub }: { onCloneFromGithub: () => void }
               <input
                 className="text-field"
                 placeholder="Title of your novel"
+                aria-label="Title of your novel"
+                aria-invalid={problem != null}
+                aria-describedby={problem != null ? 'welcome-title-problem' : undefined}
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value)
+                  setProblem(null)
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') void newProject(title)
+                  if (e.key === 'Enter') create()
                 }}
               />
-              <button type="button" className="btn" onClick={() => void newProject(title)}>
+              <button type="button" className="btn" onClick={create}>
                 Create…
               </button>
             </div>
+            {problem != null && (
+              <div id="welcome-title-problem" className="error-text" role="alert">
+                {problem}
+              </div>
+            )}
           </fieldset>
         </div>
         <div className="dialog-buttons">

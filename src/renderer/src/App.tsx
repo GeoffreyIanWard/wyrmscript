@@ -10,6 +10,7 @@ import { Welcome } from './components/Welcome'
 import { AboutDialog, PrefsDialog, ShortcutsDialog } from './components/Dialogs'
 import { HelpLayer } from './components/HelpLayer'
 import { CloneDialog } from './components/CloneDialog'
+import { NewProjectDialog } from './components/NewProjectDialog'
 import { StatsPage } from './components/StatsPage'
 import { TagBrowser } from './components/TagBrowser'
 import { ScratchPad } from './components/ScratchPad'
@@ -505,6 +506,7 @@ function App(): JSX.Element {
   const [aboutOpen, setAboutOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [cloneOpen, setCloneOpen] = useState(false)
+  const [newProjectOpen, setNewProjectOpen] = useState(false)
   const [versionDialog, setVersionDialog] = useState<'commit' | 'history' | 'variants' | null>(null)
   const [compileOpen, setCompileOpen] = useState(false)
   /**
@@ -740,7 +742,9 @@ function App(): JSX.Element {
         e.preventDefault()
         void state.openProject()
       } else if ((e.key === 'O' || (e.key === 'o' && e.shiftKey)) && state.project) {
-        // ⇧⌘O — open alongside, in its own window (F-41).
+        // ⇧⌘O — open alongside, in its own window (F-41). ⌘O does the same
+        // now (I-24), and Open in New Window… went from the menu with it;
+        // the key stays for hands that learned it.
         e.preventDefault()
         void state.openAnotherProject()
       } else if (e.key === 'y' && state.activeDoc) {
@@ -883,6 +887,7 @@ function App(): JSX.Element {
         onCharacterGraph={() => setCharacterGraphOpen(true)}
         onWorldMap={() => useWyrm.getState().showMap()}
         onRestoreFrom={() => openSaveTo('restore')}
+        onNewProject={() => setNewProjectOpen(true)}
         onSearch={() => setSearchOpen(true)}
         onPalette={() => setPaletteOpen(true)}
         focusMode={focusMode}
@@ -997,6 +1002,7 @@ function App(): JSX.Element {
         {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
         {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
         {cloneOpen && <CloneDialog onClose={() => setCloneOpen(false)} />}
+        {newProjectOpen && <NewProjectDialog onClose={() => setNewProjectOpen(false)} />}
         {printError !== null && (
           <div className="dialog-overlay" onMouseDown={() => setPrintError(null)}>
             <div className="dialog" onMouseDown={(e) => e.stopPropagation()}>

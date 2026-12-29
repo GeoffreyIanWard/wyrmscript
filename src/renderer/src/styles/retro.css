@@ -3785,6 +3785,24 @@ button.map-place-name {
   letter-spacing: 1px;
 }
 
+/* I-24: New Project's three kinds, each with what it does under it. */
+.new-project-choices {
+  width: 100%;
+}
+
+.new-project-choice .new-project-hint {
+  white-space: normal;
+  text-align: left;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+/* Bringing down a space this computer already has: what is here, and the
+   two ways on. */
+.bring-down-here .dialog-buttons {
+  margin-top: 8px;
+}
+
 .version-row.selected {
   background: var(--ink);
   color: var(--paper);
