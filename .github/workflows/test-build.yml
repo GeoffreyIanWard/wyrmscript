@@ -1,0 +1,66 @@
+name: Test build
+
+# The latest develop as an app to try, without cutting a release. The Release
+# workflow is no use for that: run by hand it uploads over the published
+# release's files. This one publishes nothing: the apps are kept on the run's
+# own page, under Artifacts, for two weeks.
+on:
+  push:
+    branches: [develop]
+  # A change to this file is tried on its own pull request.
+  pull_request:
+    paths: ['.github/workflows/test-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: WyrmStar-test-windows
+            # One file to double-click, nothing installed.
+            args: --win portable
+            file: dist/*.exe
+          - os: macos-latest
+            name: WyrmStar-test-mac
+            args: --mac dmg
+            file: dist/*.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx electron-vite build
+      - run: npx electron-builder ${{ matrix.args }} --publish never
+      # A build that cannot start is not worth downloading.
+      - name: Check that it starts on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Start-Process dist/win-unpacked/WyrmStar.exe -PassThru
+          Start-Sleep -Seconds 15
+          $app.Refresh()
+          if ($app.HasExited) { throw "WyrmStar closed by itself, with code $($app.ExitCode)." }
+          if ($app.MainWindowHandle -eq 0) { throw 'WyrmStar is running but has no window.' }
+          Write-Output "Running, with its window: $($app.MainWindowTitle)"
+          Stop-Process -Id $app.Id -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+          retention-days: 14
