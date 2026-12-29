@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { promises as fsp } from 'node:fs'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import git from 'isomorphic-git'
 import {
   arriveNamed,
+  enclosingProject,
   folderNameFor,
   freeProjectPath,
   projectWithRemote,
@@ -63,6 +64,22 @@ describe('a project folder’s name', () => {
 
   it('is cut to a hundred characters', () => {
     expect(folderNameFor('x'.repeat(300))).toHaveLength(100)
+    // The cut can land just after a dot, which Windows refuses at the end.
+    expect(folderNameFor(`${'x'.repeat(99)}. And more`)).toBe('x'.repeat(99))
+  })
+
+  it('fits a disk that counts bytes, without splitting a character (I-25)', () => {
+    // Three bytes a character: a hundred of them are too long for the 255
+    // bytes a Mac or Linux disk allows, once ".wyrm" is added.
+    const japanese = folderNameFor('冬'.repeat(90))
+    expect(Buffer.byteLength(`${japanese} 999.wyrm`)).toBeLessThanOrEqual(255)
+    expect(japanese).toMatch(/^冬{60,}$/)
+    expect(folderNameFor('🐉'.repeat(90))).toMatch(/^(🐉){50}$/u)
+  })
+
+  it('never starts with a dot, which would hide the folder (I-25)', () => {
+    expect(folderNameFor('...And Then There Were None')).toBe('And Then There Were None')
+    expect(folderNameFor('. . .hidden')).toBe('hidden')
   })
 })
 
@@ -75,6 +92,28 @@ describe('a free place for it', () => {
     // A file by that name is in the way too, not only a folder.
     await fsp.writeFile(join(dir, 'Winter 2.wyrm'), '')
     expect(await freeProjectPath(dir, 'Winter')).toBe(join(dir, 'Winter 3.wyrm'))
+  })
+})
+
+describe('a folder that is another project’s (I-25)', () => {
+  it('is found from the project’s own folder and from anywhere inside it', async () => {
+    const dir = await tmp('wyrm-inside-')
+    const winter = join(dir, 'Winter.wyrm')
+    await createProject(winter, 'Winter')
+    expect(await enclosingProject(winter)).toBe(winter)
+    expect(await enclosingProject(join(winter, 'documents'))).toBe(winter)
+    expect(await enclosingProject(dir)).toBeNull()
+  })
+
+  it('is not mistaken for another tool’s folder with a project.json in it', async () => {
+    const dir = await tmp('wyrm-inside-')
+    await fsp.writeFile(join(dir, 'project.json'), '{"name":"some-website"}')
+    expect(await enclosingProject(dir)).toBeNull()
+    // A project whose file cannot be read is still a project.
+    const broken = join(dir, 'Broken.wyrm')
+    await fsp.mkdir(broken)
+    await fsp.writeFile(join(broken, 'project.json'), '{')
+    expect(await enclosingProject(broken)).toBe(broken)
   })
 })
 
@@ -111,6 +150,20 @@ describe('a project that arrives', () => {
       })
     ).rejects.toThrow('does not contain a WyrmStar project')
     expect(await entries(dir)).toEqual([])
+  })
+
+  it('waits out a file held for a moment by a scanner, keeping what arrived (I-25)', async () => {
+    const dir = await tmp('wyrm-arrive-')
+    const held = Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+    const rename = vi.spyOn(fsp, 'rename').mockRejectedValueOnce(held).mockRejectedValueOnce(held)
+    try {
+      const { path } = await arriveNamed(dir, makes('Winter'))
+      expect(path).toBe(join(dir, 'Winter.wyrm'))
+      expect(rename).toHaveBeenCalledTimes(3)
+    } finally {
+      rename.mockRestore()
+    }
+    expect(await entries(dir)).toEqual(['Winter.wyrm'])
   })
 
   it('gives a title no disk accepts a name it does', async () => {

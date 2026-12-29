@@ -98,7 +98,7 @@ export function BringDownPanel({
     setHere(null)
     try {
       if (!secondCopy) {
-        const found = await api.projectWithRemote(address.trim())
+        const found = await api.projectWithRemote(address.trim(), useWyrm.getState().openPaths)
         if (found) {
           if (!live.current) return
           setHere({ ...found, address: address.trim() })
@@ -110,6 +110,20 @@ export function BringDownPanel({
       // Cancelling the folder picker is not a failure — it leaves the dialog
       // exactly as it was, ready for another go.
       if (opened) onBroughtDown()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openCopyHere = async (path: string): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      if (await openAdditionalProject(path)) onBroughtDown()
+      else setError('That copy could not be opened. Its folder may have been moved or deleted.')
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -225,16 +239,18 @@ export function BringDownPanel({
               className="btn default"
               ref={openHere}
               disabled={busy}
-              onClick={() => {
-                void openAdditionalProject(here.path).then(onBroughtDown)
-              }}
+              onClick={() => void openCopyHere(here.path)}
             >
               Open It
             </button>
           </div>
         </div>
       )}
-      {error != null && <div className="error-text">{error}</div>}
+      {error != null && (
+        <div className="error-text" role="alert">
+          {error}
+        </div>
+      )}
     </>
   )
 }
