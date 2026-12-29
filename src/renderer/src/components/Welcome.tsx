@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { JSX } from 'react'
 import { useWyrm } from '../store'
+import { errorMessage } from '../lib/errors'
 import { WyrmIcon } from './icons'
 
 function recentDate(iso: string): string {
@@ -16,6 +17,13 @@ export function Welcome({ onCloneFromGithub }: { onCloneFromGithub: () => void }
   const loadRecentProjects = useWyrm((s) => s.loadRecentProjects)
   const [title, setTitle] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  // With no project open there is nowhere else to hear that one could not be
+  // made, restored or opened (I-25).
+  const [failure, setFailure] = useState<string | null>(null)
+  const attempt = (work: () => Promise<unknown>): void => {
+    setFailure(null)
+    work().catch((err) => setFailure(errorMessage(err)))
+  }
   // Named by its title, here; only the folder is asked for (I-24). A press
   // with no title says why rather than doing nothing.
   const create = (): void => {
@@ -23,7 +31,7 @@ export function Welcome({ onCloneFromGithub }: { onCloneFromGithub: () => void }
       setProblem('Give your novel a title first. Its folder is named for it.')
       return
     }
-    void newProject(title.trim())
+    attempt(() => newProject(title.trim()))
   }
 
   // F-24: Welcome only ever renders with no project open, which is exactly
@@ -97,6 +105,11 @@ export function Welcome({ onCloneFromGithub }: { onCloneFromGithub: () => void }
               </div>
             )}
           </fieldset>
+          {failure != null && (
+            <div className="error-text" role="alert">
+              {failure}
+            </div>
+          )}
         </div>
         <div className="dialog-buttons">
           {/* The moment a backup matters most is the moment there is no project
@@ -107,10 +120,10 @@ export function Welcome({ onCloneFromGithub }: { onCloneFromGithub: () => void }
           <button type="button" className="btn" onClick={onCloneFromGithub}>
             From GitHub…
           </button>
-          <button type="button" className="btn" onClick={() => void restoreFromBackup()}>
+          <button type="button" className="btn" onClick={() => attempt(restoreFromBackup)}>
             Restore from Backup…
           </button>
-          <button type="button" className="btn default" onClick={() => void openProject()}>
+          <button type="button" className="btn default" onClick={() => attempt(openProject)}>
             Open Project…
           </button>
         </div>

@@ -80,7 +80,13 @@ import {
 import { backupNameFor, backupToAll, restoreBackup } from './backup'
 import { checkSaveLocations } from './saveCheck'
 import { cloneProject } from './clone'
-import { arriveNamed, folderNameFor, freeProjectPath, projectWithRemote } from './projectPlace'
+import {
+  arriveNamed,
+  enclosingProject,
+  folderNameFor,
+  freeProjectPath,
+  projectWithRemote
+} from './projectPlace'
 import { dailyStats } from './stats'
 import {
   clearRemote,
@@ -101,7 +107,8 @@ function focusedWindow(): BrowserWindow | undefined {
  * I-24: the one question a new project asks — which folder it goes in. Its
  * own folder is made inside, named for the novel, so the picker is a folder
  * picker with nothing to type: a name field invites a wrong name for a
- * project that already has one.
+ * project that already has one. A folder inside another project is refused
+ * (I-25): the two would be saved as one.
  */
 async function chooseFolder(
   win: BrowserWindow,
@@ -116,7 +123,16 @@ async function chooseFolder(
     buttonLabel,
     properties: ['openDirectory', 'createDirectory']
   })
-  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0]
+  if (result.canceled || result.filePaths.length === 0) return null
+  const inside = await enclosingProject(result.filePaths[0])
+  if (inside) {
+    dialog.showErrorBox(
+      'That folder is part of another project',
+      `“${basename(inside)}” is a WyrmStar project. A novel kept inside it would be saved as part of it. Choose a folder outside it.`
+    )
+    return null
+  }
+  return result.filePaths[0]
 }
 
 async function rememberProject(path: string, title: string): Promise<void> {
@@ -457,11 +473,18 @@ export function registerIpc(): void {
    * is — so bringing it down again offers to open the copy that is here
    * rather than making a second by mistake.
    */
-  ipcMain.handle('project:withRemote', async (_e, url: string) => {
+  ipcMain.handle('project:withRemote', async (_e, url: string, open: string[]) => {
     const recents = await readRecentProjects()
     const path = await projectWithRemote(
       typeof url === 'string' ? url : '',
-      recents.map((r) => r.path)
+      // The open ones by name: the recents list is short, and a project left
+      // open while others came and went can have dropped off it (I-25).
+      [
+        ...new Set([
+          ...(Array.isArray(open) ? open.filter((p) => typeof p === 'string') : []),
+          ...recents.map((r) => r.path)
+        ])
+      ]
     )
     if (!path) return null
     return { path, title: recents.find((r) => r.path === path)?.title ?? basename(path, '.wyrm') }

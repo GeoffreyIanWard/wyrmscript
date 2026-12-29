@@ -283,8 +283,9 @@ interface WyrmState {
   persistWindow(path: string): Promise<void>
   /** Bring an already-open project to the front, parking the current one. */
   focusProject(path: string): Promise<void>
-  /** Open a project *alongside* the current one rather than replacing it. */
-  openAdditionalProject(path: string): Promise<void>
+  /** Open a project *alongside* the current one rather than replacing it.
+   *  False when there is no project at that path any more. */
+  openAdditionalProject(path: string): Promise<boolean>
   /** Ask for a project with the native picker and open it in its own window
    *  — as Open Project… now does too (I-24), kept for ⇧⌘O. */
   openAnotherProject(): Promise<void>
@@ -1564,7 +1565,17 @@ export const useWyrm = create<WyrmState>((set, get) => {
   async function loadProject(info: ProjectInfo, keepOthersOpen = false): Promise<void> {
     // Saving before the state is swapped away, or the pending edit is lost
     // with the fields it lived in.
-    if (keepOthersOpen) await get().flushSave()
+    if (keepOthersOpen) {
+      await get().flushSave()
+      // Asked again here, with no await between this and the swap below: the
+      // callers ask before reading the project off disk, and a second press
+      // meanwhile would otherwise leave it both in front and parked (I-25).
+      if (get().project?.path === info.path) return
+      if (get().parked[info.path]) {
+        await get().focusProject(info.path)
+        return
+      }
+    }
     if (!keepOthersOpen) {
       // Replacing rather than adding: everything else really closes, so its
       // background work must stop rather than be silently orphaned.
@@ -1580,6 +1591,9 @@ export const useWyrm = create<WyrmState>((set, get) => {
     set({
       parked,
       openPaths,
+      // The window coming forward is always drawn, and with the rest closed
+      // there is nothing left to be an icon (I-25).
+      minimized: keepOthersOpen ? get().minimized.filter((p) => p !== info.path) : [],
       booted: true,
       activeId: null,
       activeDoc: null,
@@ -1747,11 +1761,16 @@ export const useWyrm = create<WyrmState>((set, get) => {
       // The focused project is going. Bring the most recently opened of the
       // rest forward rather than dropping the writer to the home screen while
       // they still have projects open.
-      const next = openPaths[openPaths.length - 1]
+      // One that has a window first; an icon only when there is nothing else,
+      // and then as a window again, or the project in front is not drawn (I-25).
+      const { minimized } = get()
+      const next =
+        [...openPaths].reverse().find((p) => !minimized.includes(p)) ??
+        openPaths[openPaths.length - 1]
       const incoming = next != null ? parked[next] : undefined
       if (incoming) {
         delete parked[next]
-        set({ ...incoming, parked, openPaths })
+        set({ ...incoming, parked, openPaths, minimized: minimized.filter((p) => p !== next) })
         await get().loadRecentProjects()
         return
       }
@@ -1879,7 +1898,11 @@ export const useWyrm = create<WyrmState>((set, get) => {
       // window stays exactly where the writer put it.
       const openPaths = [...get().openPaths.filter((p) => p !== path), path]
       // A dialog belongs to the window that was in front when it opened.
-      set({ ...target, parked, openPaths, addCardFor: null, mapPrintFor: null })
+      // It is drawn, too, however it came forward: Open Project… and Open It
+      // can name one that was an icon, which left it in front with no window
+      // and every command acting on it unseen (I-25).
+      const minimized = get().minimized.filter((p) => p !== path)
+      set({ ...target, parked, openPaths, minimized, addCardFor: null, mapPrintFor: null })
       if (target.stale) {
         // Its files changed under a background sync while it sat parked, so
         // the state just swapped in describes the project as it was before
@@ -1899,16 +1922,22 @@ export const useWyrm = create<WyrmState>((set, get) => {
       // Opening a project that is already open raises it instead of opening a
       // second copy. Two editors on one documents/<id>.md would race autosave
       // and git against the same repository, and nothing serializes that.
-      if (get().project?.path === path) return
+      if (get().project?.path === path) return true
       if (get().parked[path]) {
         await get().focusProject(path)
-        return
+        return true
       }
       const info = await api.openProjectPath(path)
-      if (info) await loadProject(info, true)
+      // Moved or deleted: the caller has to say so, not close as if it opened.
+      if (!info) return false
+      await loadProject(info, true)
+      return true
     },
 
     async newProject(title) {
+      // Before anything is made (I-25): `loadProject` saves the page too, and
+      // a save failing there left a new folder on disk that never opened.
+      await get().flushSave()
       const info = await api.createProject(title)
       // Beside whatever is open, never in place of it (I-24), as a restore
       // or a project brought down from GitHub is: closing the others would
@@ -2576,6 +2605,8 @@ export const useWyrm = create<WyrmState>((set, get) => {
     },
 
     async restoreFromBackup() {
+      // Before anything is made, as `newProject` does (I-25).
+      await get().flushSave()
       const info = await api.restoreFromBackup()
       if (!info) return false
       // Beside whatever is open, never in place of it (F-50): a restore makes
@@ -2588,7 +2619,9 @@ export const useWyrm = create<WyrmState>((set, get) => {
     async cloneFromGithub(url) {
       // Errors are deliberately not swallowed: the dialog shows them, since
       // "that is not a WyrmStar project" is something the writer has to read
-      // and act on rather than a failure to log.
+      // and act on rather than a failure to log. The page is saved before
+      // anything is made, as `newProject` does (I-25).
+      await get().flushSave()
       const info = await api.cloneProject(url)
       if (!info) return false
       // Beside whatever is open, as a restore is (F-50).

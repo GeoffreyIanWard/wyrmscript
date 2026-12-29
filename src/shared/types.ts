@@ -1279,9 +1279,13 @@ export interface WyrmApi {
   /**
    * I-24: the project on this computer already linked to that space, if one
    * is (by its remote's address), so bringing it down again can offer to
-   * open it instead. Null when none is.
+   * open it instead. Looks among `openPaths` and the recent projects. Null
+   * when none is.
    */
-  projectWithRemote(url: string): Promise<{ path: string; title: string } | null>
+  projectWithRemote(
+    url: string,
+    openPaths: string[]
+  ): Promise<{ path: string; title: string } | null>
 
   getSyncStatus(path: string): Promise<SyncStatus>
   /** One-time app setup: the GitHub OAuth app's client id (public, not a secret). */

@@ -115,7 +115,8 @@ const api: WyrmApi = {
   getGithubAccount: () => ipcRenderer.invoke('github:account'),
   setGithubClientId: (clientId) => ipcRenderer.invoke('github:clientId', clientId),
   cloneProject: (url: string) => ipcRenderer.invoke('project:clone', url),
-  projectWithRemote: (url: string) => ipcRenderer.invoke('project:withRemote', url),
+  projectWithRemote: (url: string, openPaths: string[]) =>
+    ipcRenderer.invoke('project:withRemote', url, openPaths),
 
   getSyncStatus: (path) => ipcRenderer.invoke('sync:status', path),
   setSyncClientId: (path, clientId) => ipcRenderer.invoke('sync:clientId', path, clientId),

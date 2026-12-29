@@ -54,6 +54,7 @@ afterEach(() => {
     booted: false,
     parked: {},
     openPaths: [],
+    minimized: [],
     editor: null,
     mainView: { kind: 'doc' },
     viewHistory: []
@@ -201,7 +202,10 @@ describe('bringing down a space this computer already has', () => {
     await act(async () => {
       fireEvent.click(document.querySelector('.version-row') as HTMLElement)
     })
-    expect(withRemote).toHaveBeenCalledWith('https://github.com/demo/winter.git')
+    expect(withRemote).toHaveBeenCalledWith('https://github.com/demo/winter.git', [
+      here,
+      useWyrm.getState().project!.path
+    ])
     expect(clone).not.toHaveBeenCalled()
     const notice = document.querySelector('.bring-down-here') as HTMLElement
     expect(notice.textContent).toContain('“The Wyrm of Winter” from this space is already on')
@@ -246,7 +250,152 @@ describe('bringing down a space this computer already has', () => {
   })
 })
 
+/** I-25: what a review of I-24 found once it was merged. */
+describe('opening the copy that is here, when it goes wrong (I-25)', () => {
+  const repo = {
+    name: 'winter',
+    fullName: 'demo/winter',
+    cloneUrl: 'https://github.com/demo/winter.git',
+    private: true,
+    updatedAt: new Date().toISOString()
+  }
+  async function offered(path: string, close: () => void): Promise<void> {
+    vi.spyOn(api, 'listGithubRepos').mockResolvedValue([repo])
+    vi.spyOn(api, 'projectWithRemote').mockResolvedValue({ path, title: 'Winter' })
+    await act(async () => {
+      render(<CloneDialog onClose={close} />)
+    })
+    await waitFor(() => expect(document.querySelector('.version-row')).toBeTruthy())
+    await act(async () => {
+      fireEvent.click(document.querySelector('.version-row') as HTMLElement)
+    })
+    await settle()
+  }
+
+  it('says so when the copy is gone or cannot be read, and stays', async () => {
+    const close = vi.fn()
+    await offered('/gone/Winter.wyrm', close)
+    const open = vi.spyOn(api, 'openProjectPath').mockResolvedValueOnce(null)
+    await act(async () => {
+      fireEvent.click(button('Open It'))
+    })
+    expect(screen.getByText(/could not be opened/)).toBeTruthy()
+    expect(close).not.toHaveBeenCalled()
+    open.mockRejectedValueOnce(new Error('Its project.json is damaged.'))
+    await act(async () => {
+      fireEvent.click(button('Open It'))
+    })
+    expect(screen.getByText('Its project.json is damaged.')).toBeTruthy()
+    expect(close).not.toHaveBeenCalled()
+    // The other way on is still offered.
+    expect(button('Bring Down a Second Copy…')).toBeTruthy()
+  })
+
+  it('opens it once, however many times it is pressed', async () => {
+    const path = (await api.getLastProjectPath())!
+    const info = await api.openProjectPath(path)
+    let arrive = (): void => {}
+    const open = vi.spyOn(api, 'openProjectPath').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          arrive = () => resolve(info)
+        })
+    )
+    await offered(path, vi.fn())
+    const press = button('Open It')
+    await act(async () => {
+      fireEvent.click(press)
+    })
+    await act(async () => {
+      fireEvent.click(press)
+    })
+    await act(async () => arrive())
+    await waitFor(() => expect(useWyrm.getState().project?.path).toBe(path))
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('one home for each project (I-25)', () => {
+  it('holds when the same project is opened twice at once', async () => {
+    const path = (await api.getLastProjectPath())!
+    await act(async () => {
+      const { openAdditionalProject } = useWyrm.getState()
+      await Promise.all([openAdditionalProject(path), openAdditionalProject(path)])
+    })
+    const state = useWyrm.getState()
+    expect(state.project?.path).toBe(path)
+    expect(state.openPaths).toEqual([path])
+    expect(Object.keys(state.parked)).toEqual([])
+  })
+
+  it('draws a minimised project again when it is opened or brought forward', async () => {
+    const first = await openDemo()
+    await act(async () => {
+      await useWyrm.getState().openProject()
+      await useWyrm.getState().minimizeProject(first)
+    })
+    expect(useWyrm.getState().minimized).toEqual([first])
+    await act(async () => {
+      await useWyrm.getState().openAdditionalProject(first)
+    })
+    expect(useWyrm.getState().project?.path).toBe(first)
+    expect(useWyrm.getState().minimized).toEqual([])
+  })
+
+  it('draws a minimised project that closing another brings forward', async () => {
+    const first = await openDemo()
+    await act(async () => {
+      await useWyrm.getState().openProject()
+      await useWyrm.getState().minimizeProject(first)
+      await useWyrm.getState().closeProject()
+    })
+    expect(useWyrm.getState().project?.path).toBe(first)
+    expect(useWyrm.getState().minimized).toEqual([])
+  })
+})
+
+describe('a page that cannot be saved (I-25)', () => {
+  it('stops a new project before anything is made, not after', async () => {
+    await openDemo()
+    const make = [
+      vi.spyOn(api, 'createProject'),
+      vi.spyOn(api, 'restoreFromBackup'),
+      vi.spyOn(api, 'cloneProject')
+    ]
+    const flushSave = useWyrm.getState().flushSave
+    useWyrm.setState({ flushSave: () => Promise.reject(new Error('The drive is gone.')) })
+    try {
+      const { newProject, restoreFromBackup, cloneFromGithub } = useWyrm.getState()
+      await expect(newProject('Winter')).rejects.toThrow('The drive is gone.')
+      await expect(restoreFromBackup()).rejects.toThrow('The drive is gone.')
+      await expect(cloneFromGithub('https://github.com/demo/winter')).rejects.toThrow()
+    } finally {
+      useWyrm.setState({ flushSave })
+    }
+    for (const spy of make) expect(spy).not.toHaveBeenCalled()
+  })
+})
+
 describe('the home screen', () => {
+  it('says why when a novel cannot be made or restored (I-25)', async () => {
+    vi.spyOn(api, 'createProject').mockRejectedValue(new Error('That folder is read-only.'))
+    vi.spyOn(api, 'restoreFromBackup').mockRejectedValue(new Error('That backup has no history.'))
+    await act(async () => {
+      render(<Welcome onCloneFromGithub={() => {}} />)
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title of your novel' }), {
+      target: { value: 'Winter' }
+    })
+    await act(async () => {
+      fireEvent.click(button('Create…'))
+    })
+    expect(screen.getByRole('alert').textContent).toBe('That folder is read-only.')
+    await act(async () => {
+      fireEvent.click(button('Restore from Backup…'))
+    })
+    expect(screen.getByRole('alert').textContent).toBe('That backup has no history.')
+  })
+
   it('names a new novel by its title, and says why without one', async () => {
     const create = vi.spyOn(api, 'createProject').mockResolvedValue(null)
     await act(async () => {
