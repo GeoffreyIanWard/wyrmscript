@@ -140,7 +140,7 @@ describe('File → New Project…', () => {
       fireEvent.click(button(/^From GitHub/))
     })
     await settle()
-    expect(screen.getByText('Your spaces on GitHub')).toBeTruthy()
+    expect(screen.getByText('Your novels on GitHub')).toBeTruthy()
     expect(document.activeElement).toBe(button('Back'))
     await act(async () => {
       fireEvent.click(button('Back'))

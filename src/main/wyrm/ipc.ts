@@ -97,7 +97,7 @@ import {
   setRemoteUrl,
   syncProject
 } from './sync'
-import { clientIdOf, createDeviceSignIn, createPrivateRepo, listUserRepos } from './github-auth'
+import { clientIdOf, createDeviceSignIn, createPrivateRepo, listNovelRepos } from './github-auth'
 
 function focusedWindow(): BrowserWindow | undefined {
   return BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
@@ -493,7 +493,7 @@ export function registerIpc(): void {
   ipcMain.handle('github:repos', async () => {
     const token = await getToken()
     if (!token) throw new Error('Sign in with GitHub first.')
-    return listUserRepos(token)
+    return listNovelRepos(token)
   })
 
   /* ---------- GitHub sync (Phase 5) ---------- */
