@@ -91,6 +91,14 @@ Worth reading before touching the neighbouring code:
 
   A window that never answers is quit after `QUIT_GRACE_MS`. With no window, a quit is not held. Never make quitting call `closeProject`: that empties the reopen list, and quit has always reopened the projects at the next launch. On the Mac the close box still has only `beforeunload`.
 
+- **Vertical Mode** (F-55, `components/TypewriterDeck.tsx`, `lib/verticalMode.ts`, the last section of `retro.css`) — the layout for a monitor on its side: the paper takes the window, and the title bar, tags, binder, keys, status bar and menu bar are a deck beneath it. **It is the same tree placed by CSS** (`.screen.vertical`, a grid on `.window-panes`), never a second layout: switching must not unmount the page, or its undo history and caret go. Only the title bar, the carriage and the keys are rendered by it. What follows from that:
+  - `verticalMode` is in `AppearanceSettings` (app-level, remembered), and is the writer's switch: it never follows the window's shape. `vertical` in `App.tsx` is that **and** a project in front, so the home screen and a desktop of minimised novels are always the ordinary layout.
+  - The other open novels are icons on the deck, not windows; an icon calls `focusProject`, which also takes a project out of `minimized`.
+  - Only the page's `.terminal` is `display: contents` (`.page-terminal`). The board, the map, the stats and the entry editor are `.terminal` too and keep their box.
+  - Things down there open upwards: the menus, the pin menu, and the binder's right-click menu (`menuPlace`, which must say `top: 'auto'`, since `.menu-drop` has a `top` of its own).
+  - The keys only call what a menu item calls. A command added to a menu needs no key; a key needs a menu item.
+  - The tractor holes are `background-attachment: local` on the scrolling box, drawn from `--page-ink`, so they travel with the text and need nothing from a palette. The type element is moved straight on its element, never through state: it runs on every keystroke.
+
 - `components/ErrorBoundary.tsx` — wraps the root and each dialog. An error thrown from a React effect otherwise unmounts the whole tree, which once left the app a dead white window with no way back to the manuscript.
 
 ## Testing

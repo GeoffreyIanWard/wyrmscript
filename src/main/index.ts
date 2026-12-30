@@ -12,7 +12,9 @@ function createWindow(): void {
   const mainWindow = new BrowserWindow({
     width: 1280,
     height: 820,
-    minWidth: 800,
+    // F-55: a 1080-pixel monitor on its side is 720 across at 150% scaling,
+    // and a window with a wider minimum than that hangs off it.
+    minWidth: 640,
     minHeight: 560,
     show: false,
     title: 'WyrmStar',

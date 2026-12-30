@@ -40,6 +40,9 @@ type MenuBarProps = {
   onFocusMode: () => void
   /** F-39: real OS fullscreen, distinct from Focus Mode's in-window declutter. */
   onFullScreen: () => void
+  /** F-55: the tall-screen layout, on or off. */
+  verticalMode?: boolean
+  onVerticalMode?: () => void
   /** Whether the window is full screen now, so the way back can be offered. */
   fullScreen?: boolean
   /** Set by App to a function that moves keyboard focus into the menu bar (F-07). */
@@ -69,6 +72,8 @@ export function MenuBar({
   onFocusMode,
   onFullScreen,
   fullScreen = false,
+  verticalMode = false,
+  onVerticalMode,
   registerFocusMenus
 }: MenuBarProps): JSX.Element {
   const [open, setOpen] = useState<string | null>(null)
@@ -302,6 +307,14 @@ export function MenuBar({
           shortcut: '⌥⌘F',
           disabled: !hasProject,
           action: onFocusMode
+        },
+        {
+          // F-55. Off with nothing open: there is no paper to put on top.
+          kind: 'item',
+          label: verticalMode ? 'Exit Vertical Mode' : 'Vertical Mode',
+          shortcut: '⌥⌘V',
+          disabled: !hasProject,
+          action: onVerticalMode
         },
         {
           // F-39. Not gated on `hasProject`, unlike everything above it: this

@@ -257,6 +257,11 @@ export function PrefsDialog({
           </fieldset>
           <fieldset className="fieldset">
             <legend>THE PAGE</legend>
+            <Check
+              label="Vertical mode, for a tall screen"
+              on={appearance.verticalMode}
+              onToggle={(verticalMode) => onChange({ verticalMode })}
+            />
             <Stepper
               label="LINE WIDTH"
               name="line width"
