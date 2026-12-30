@@ -1030,6 +1030,20 @@ The test that matters most is the last one: after cloning, **the sync engine run
 
 **Today's workaround, and why it is not good enough:** clone by hand and use Open Project. It works, but the app sees `mode: 'unset'` with a `remoteUrl` present, so the writer is asked to choose a sync path for a project that already has one, then walked through connect-project to re-attach a remote that is already in `.git/config`.
 
+### F-55 · Vertical Mode ✅ shipped
+
+Requested 2026-12-30: the manuscript on a monitor turned on its side. Stretching the ordinary window down a tall screen leaves two narrow sidebars beside a narrow page, so the sidebars go and the space at the bottom takes their work.
+
+- **The paper takes everything above the deck**, to the window's edges: continuous printer paper, with tractor holes and perforations down both sides that travel with the text as it scrolls. The line is 80 characters, or the writer's own Line Width if that is wider.
+- **Text sits at the foot of the sheet**, so a new scene starts at the carriage and rises as it grows. With Typewriter Scrolling on, the line being written is lifted to the middle.
+- **The carriage** counts real characters from where the text starts, and a type element follows the caret along it.
+- **The deck**: the project's title bar; the document's name, tags and pins, which no longer cover the first line; the binder in two groups (manuscript, story bible) in as many columns as fit; an open entry; the app's commands as a typewriter's keyboard, with Create Save Point as the space bar; the status bar; and the menu bar as a taskbar along the bottom, opening upwards.
+- **On and off** with View → Vertical Mode (⌥⌘V, Ctrl+Alt+V off the Mac), a switch on the deck, or Preferences. Remembered between launches. It does not switch by itself with the window's shape: a layout that moves when a window is resized is one the writer did not choose.
+- **Works in every palette**, Manuscript included, and in Focus Mode, which leaves the paper, carriage and menus.
+- **The corkboard and the map** keep the deck and lose the binder, as before. The map's list of places lies along its top.
+- **Under 1,000 pixels across** (a 1080 monitor on its side with Windows scaling at 150% is 720) the keys go above the binder. The window's minimum width came down from 800 to 640 for the same reason.
+- Offered, not asked for: green-bar paper, and carriage sounds.
+
 ### F-50 · One "Save to…" for saving and syncing ✅ shipped
 
 Replace today's scattered save, backup and sync controls with one place to keep the work safe, built around a single **Save to…** button.
@@ -1259,20 +1273,6 @@ Split out of F-50 (2026-10-28), whose Conflicts tab opens today's resolution scr
 Options: the legend, the index, only what is drawn, and the scale bar, all on by default. With nothing drawn, Print says so instead of doing nothing. Cancelling the print dialog leaves the panel open. The panel closes the way Export does (Esc, a press elsewhere, focus moving elsewhere, but not the window losing focus to the print dialog). Its Print button takes the keyboard only once the key that opened it is up, because a Return on File → Print Map… would otherwise be handed straight to it and print. Export and Print now share that closing logic (`lib/usePanelDismiss.ts`).
 
 Checked by Chrome's own print engine, rendered to PDF, on a wide map and on a tall one with 120 names and every stamp kind; and in the browser preview with real clicks and keys.
-
-### F-55 · Vertical Mode ✅ shipped
-
-Requested 2026-12-30: the manuscript on a monitor turned on its side. Stretching the ordinary window down a tall screen leaves two narrow sidebars beside a narrow page, so the sidebars go and the space at the bottom takes their work.
-
-- **The paper takes everything above the deck**, to the window's edges: continuous printer paper, with tractor holes and perforations down both sides that travel with the text as it scrolls. The line is 80 characters, or the writer's own Line Width if that is wider.
-- **Text sits at the foot of the sheet**, so a new scene starts at the carriage and rises as it grows. With Typewriter Scrolling on, the line being written is lifted to the middle.
-- **The carriage** counts real characters from where the text starts, and a type element follows the caret along it.
-- **The deck**: the project's title bar; the document's name, tags and pins, which no longer cover the first line; the binder in two groups (manuscript, story bible) in as many columns as fit; an open entry; the app's commands as a typewriter's keyboard, with Create Save Point as the space bar; the status bar; and the menu bar as a taskbar along the bottom, opening upwards.
-- **On and off** with View → Vertical Mode (⌥⌘V, Ctrl+Alt+V off the Mac), a switch on the deck, or Preferences. Remembered between launches. It does not switch by itself with the window's shape: a layout that moves when a window is resized is one the writer did not choose.
-- **Works in every palette**, Manuscript included, and in Focus Mode, which leaves the paper, carriage and menus.
-- **The corkboard and the map** keep the deck and lose the binder, as before. The map's list of places lies along its top.
-- **Under 1,000 pixels across** (a 1080 monitor on its side with Windows scaling at 150% is 720) the keys go above the binder. The window's minimum width came down from 800 to 640 for the same reason.
-- Offered, not asked for: green-bar paper, and carriage sounds.
 
 ## Known issues
 

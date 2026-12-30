@@ -31,6 +31,7 @@ import {
   sameGeometry
 } from './lib/windowGeometry'
 import type { Size } from './lib/windowGeometry'
+import { isVerticalModeKey } from './lib/verticalMode'
 import { useWindowDrag } from './lib/useWindowDrag'
 import type { WindowGeometry } from '../../shared/types'
 import { SaveDrawer, type SaveDrawerTab } from './components/SaveDrawer'
@@ -48,7 +49,6 @@ import { api, isElectron } from './lib/api'
 import { summarize } from './lib/stats'
 import { errorMessage } from './lib/errors'
 import { DEFAULT_COMPILE_OPTIONS } from './lib/compile'
-import { isVerticalModeKey } from './lib/verticalMode'
 
 import { DEFAULT_APPEARANCE } from '../../shared/types'
 import type { PrinterInfo } from '../../shared/types'
@@ -66,6 +66,12 @@ function useNow(intervalMs: number): number {
     return () => clearInterval(t)
   }, [intervalMs])
   return now
+}
+
+/** Vertical Mode on or off (F-55), remembered like the rest of the look. */
+function toggleVertical(): void {
+  const state = useWyrm.getState()
+  void state.setAppearance({ verticalMode: !(state.appearance?.verticalMode ?? false) })
 }
 
 function StatusBar({
@@ -520,10 +526,6 @@ function App(): JSX.Element {
   // window, which is worse than one frame in the default palette.
   const appearance = useWyrm((s) => s.appearance) ?? DEFAULT_APPEARANCE
   const setAppearance = useWyrm((s) => s.setAppearance)
-  const toggleVertical = useCallback((): void => {
-    const state = useWyrm.getState()
-    void state.setAppearance({ verticalMode: !(state.appearance?.verticalMode ?? false) })
-  }, [])
   const screenRef = useRef<HTMLDivElement>(null)
   // Told by the window, never toggled here: it can go full screen by routes
   // the page never sees, like the maximise button on Windows (I-22).
@@ -824,6 +826,10 @@ function App(): JSX.Element {
         // entry above: Option remaps e.key, so this must not check 'f'.
         e.preventDefault()
         setFocusMode((v) => !v)
+      } else if (isVerticalModeKey(e) && state.project) {
+        // ⌥⌘V — Vertical Mode (F-55), Ctrl+Alt+V off the Mac.
+        e.preventDefault()
+        if (!e.repeat) toggleVertical()
       } else if (e.altKey && e.metaKey && !e.shiftKey && e.code === 'KeyN' && state.project) {
         // ⌥⌘N — Add Card, from anywhere: it brings the board up with the
         // dialog open. e.code for the same reason as ⌥⌘B below. Not over
@@ -839,10 +845,6 @@ function App(): JSX.Element {
         // shortcut silently did nothing on the platform it was designed for.
         e.preventDefault()
         state.toggleCorkboard()
-      } else if (isVerticalModeKey(e) && state.project) {
-        // ⌥⌘V — Vertical Mode (F-55), Ctrl+Alt+V off the Mac.
-        e.preventDefault()
-        if (!e.repeat) toggleVertical()
       } else if (e.altKey && e.metaKey && !e.shiftKey && e.code === 'KeyT' && state.project) {
         // ⌥⌘T — Typewriter scrolling (F-37). Same e.code reasoning as ⌥⌘F.
         e.preventDefault()
@@ -863,7 +865,7 @@ function App(): JSX.Element {
     // this effect only ever ran once before, so Esc always saw the Focus
     // Mode value from first mount (false) no matter how many times it was
     // actually toggled since (F-36).
-  }, [focusMode, toggleVertical])
+  }, [focusMode])
 
   // F-39, Windows: keep the native caption buttons in the palette's colours.
   // The values are read back out of the live DOM rather than mapped in TS,
@@ -1249,12 +1251,6 @@ function App(): JSX.Element {
                   run: () => useWyrm.getState().showMap()
                 },
                 {
-                  id: 'vertical-mode',
-                  title: vertical ? 'Exit Vertical Mode' : 'Vertical Mode',
-                  subtitle: 'View',
-                  run: toggleVertical
-                },
-                {
                   id: 'checkpoint',
                   title: 'Create Save Point…',
                   subtitle: 'File',
@@ -1295,6 +1291,12 @@ function App(): JSX.Element {
                   title: 'Preferences…',
                   subtitle: 'WyrmStar',
                   run: () => setPrefsOpen(true)
+                },
+                {
+                  id: 'vertical-mode',
+                  title: vertical ? 'Exit Vertical Mode' : 'Vertical Mode',
+                  subtitle: 'View',
+                  run: toggleVertical
                 },
                 {
                   id: 'new-doc',

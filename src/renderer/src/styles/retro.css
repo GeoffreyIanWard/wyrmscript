@@ -6472,146 +6472,6 @@ button.string-label:focus-visible {
   gap: 6px;
 }
 
-/* ---------- The board, per palette ---------- */
-
-/* Light ink on dark paper: the portrait's dark tones print in the paper and
-   its light tones in the ink, or the print comes out as a negative. */
-[data-palette='dark'],
-[data-palette='blueprint'],
-[data-palette='bios'],
-[data-palette='collegiate'],
-[data-palette='green'],
-[data-palette='amber'],
-[data-palette='vaporwave'],
-[data-palette='virtualwyrm'],
-[data-palette='arcade'],
-[data-palette='famicom'] {
-  --duo-lo: var(--paper);
-  --duo-hi: var(--ink);
-}
-
-/* A one-colour tube has no red to give. The string is drawn in the phosphor
-   and glows like everything else on the screen. */
-[data-palette='green'],
-[data-palette='amber'],
-[data-palette='vaporwave'],
-[data-palette='virtualwyrm'] {
-  --string: var(--ink);
-  --string-blue: var(--ink);
-  --string-orange: var(--ink);
-  --string-yellow: var(--ink);
-  --string-green: var(--ink);
-  --string-glow: drop-shadow(0 0 2px var(--ink));
-  /* One ink, five strings: told apart by their dashes instead. */
-  --string-dash-blue: 8 4;
-  --string-dash-orange: 2 3;
-  --string-dash-yellow: 10 3 2 3;
-  --string-dash-green: 1 4;
-}
-
-/* A blueprint has no red either: the string is a draughtsman's construction
-   line, white and dashed, which is how a connection is drawn on a plan. */
-[data-palette='blueprint'] {
-  --string: var(--ink);
-  --string-blue: var(--ink);
-  --string-orange: var(--ink);
-  --string-yellow: var(--ink);
-  --string-green: var(--ink);
-  --string-dash: 7 3;
-  --string-dash-blue: 14 3;
-  --string-dash-orange: 2 3;
-  --string-dash-yellow: 10 3 2 3;
-  --string-dash-green: 1 4;
-}
-
-/* Reds that hold their own on the paper — this red falls under 3:1 on a dark
-   ground. Each from its machine where it had one: CGA light red on the BIOS
-   blue, the NES palette's red on the Famicom. */
-[data-palette='dark'] {
-  --string: #e5483d;
-  --string-blue: #6aa7ff;
-  --string-orange: #ff9a3c;
-  --string-yellow: #ffd23f;
-  --string-green: #4cd964;
-}
-
-/* The rest of CGA's bright sixteen, on the BIOS blue: cyan for blue, which
-   blue on blue would not show. */
-[data-palette='bios'] {
-  --string: #ff5555;
-  --string-blue: #55ffff;
-  --string-orange: #ffaa55;
-  --string-yellow: #ffff55;
-  --string-green: #55ff55;
-}
-
-[data-palette='collegiate'] {
-  --string: #ff6b5b;
-  --string-blue: #7fb2ff;
-  --string-orange: #ff9a3c;
-  --string-yellow: #f2c14e;
-  --string-green: #9be27a;
-}
-
-[data-palette='arcade'] {
-  --string: #ff3b30;
-  --string-blue: #6aa7ff;
-  --string-orange: #ff9a3c;
-  --string-yellow: #ffd23f;
-  --string-green: #4cd964;
-}
-
-/* The NES palette's own. */
-[data-palette='famicom'] {
-  --string: #f83800;
-  --string-blue: #3cbcfc;
-  --string-orange: #fca044;
-  --string-yellow: #f8b800;
-  --string-green: #58d854;
-}
-
-/* Win95's own, from the sixteen system colours. */
-[data-palette='win95'] {
-  --string: #800000;
-  --string-blue: #000080;
-  --string-orange: #804000;
-  --string-yellow: #5c5c00;
-  --string-green: #006000;
-}
-
-/* Bookkeeper's inks. */
-[data-palette='ledger'] {
-  --string: #a3201a;
-  --string-blue: #1f3d8a;
-  --string-orange: #9a4210;
-  --string-yellow: #6e5800;
-  --string-green: #1f5f30;
-}
-
-/* Halftone screens the portrait too: a sheet of paper with a regular grid
-   of holes over the print, so the picture comes through as dots. */
-[data-palette='halftone'] .portrait-print::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: radial-gradient(circle, transparent 0 0.9px, var(--paper) 1.4px) 0 0 / 3px 3px;
-  pointer-events: none;
-}
-
-/* Quitting (F-49): the whole window, while every part saves as it closes. */
-.quitting {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  font-family: var(--font-chrome);
-  font-size: 12px;
-  text-transform: uppercase;
-  color: var(--ink);
-  background: var(--paper);
-}
-
 /* ============================================================
    Vertical Mode (F-55): paper above, machine below
    ============================================================
@@ -7172,4 +7032,144 @@ button.string-label:focus-visible {
   .vertical .window-panes:has(> .binder):has(> .entity-panel) > .deck-keys {
     visibility: hidden;
   }
+}
+
+/* ---------- The board, per palette ---------- */
+
+/* Light ink on dark paper: the portrait's dark tones print in the paper and
+   its light tones in the ink, or the print comes out as a negative. */
+[data-palette='dark'],
+[data-palette='blueprint'],
+[data-palette='bios'],
+[data-palette='collegiate'],
+[data-palette='green'],
+[data-palette='amber'],
+[data-palette='vaporwave'],
+[data-palette='virtualwyrm'],
+[data-palette='arcade'],
+[data-palette='famicom'] {
+  --duo-lo: var(--paper);
+  --duo-hi: var(--ink);
+}
+
+/* A one-colour tube has no red to give. The string is drawn in the phosphor
+   and glows like everything else on the screen. */
+[data-palette='green'],
+[data-palette='amber'],
+[data-palette='vaporwave'],
+[data-palette='virtualwyrm'] {
+  --string: var(--ink);
+  --string-blue: var(--ink);
+  --string-orange: var(--ink);
+  --string-yellow: var(--ink);
+  --string-green: var(--ink);
+  --string-glow: drop-shadow(0 0 2px var(--ink));
+  /* One ink, five strings: told apart by their dashes instead. */
+  --string-dash-blue: 8 4;
+  --string-dash-orange: 2 3;
+  --string-dash-yellow: 10 3 2 3;
+  --string-dash-green: 1 4;
+}
+
+/* A blueprint has no red either: the string is a draughtsman's construction
+   line, white and dashed, which is how a connection is drawn on a plan. */
+[data-palette='blueprint'] {
+  --string: var(--ink);
+  --string-blue: var(--ink);
+  --string-orange: var(--ink);
+  --string-yellow: var(--ink);
+  --string-green: var(--ink);
+  --string-dash: 7 3;
+  --string-dash-blue: 14 3;
+  --string-dash-orange: 2 3;
+  --string-dash-yellow: 10 3 2 3;
+  --string-dash-green: 1 4;
+}
+
+/* Reds that hold their own on the paper — this red falls under 3:1 on a dark
+   ground. Each from its machine where it had one: CGA light red on the BIOS
+   blue, the NES palette's red on the Famicom. */
+[data-palette='dark'] {
+  --string: #e5483d;
+  --string-blue: #6aa7ff;
+  --string-orange: #ff9a3c;
+  --string-yellow: #ffd23f;
+  --string-green: #4cd964;
+}
+
+/* The rest of CGA's bright sixteen, on the BIOS blue: cyan for blue, which
+   blue on blue would not show. */
+[data-palette='bios'] {
+  --string: #ff5555;
+  --string-blue: #55ffff;
+  --string-orange: #ffaa55;
+  --string-yellow: #ffff55;
+  --string-green: #55ff55;
+}
+
+[data-palette='collegiate'] {
+  --string: #ff6b5b;
+  --string-blue: #7fb2ff;
+  --string-orange: #ff9a3c;
+  --string-yellow: #f2c14e;
+  --string-green: #9be27a;
+}
+
+[data-palette='arcade'] {
+  --string: #ff3b30;
+  --string-blue: #6aa7ff;
+  --string-orange: #ff9a3c;
+  --string-yellow: #ffd23f;
+  --string-green: #4cd964;
+}
+
+/* The NES palette's own. */
+[data-palette='famicom'] {
+  --string: #f83800;
+  --string-blue: #3cbcfc;
+  --string-orange: #fca044;
+  --string-yellow: #f8b800;
+  --string-green: #58d854;
+}
+
+/* Win95's own, from the sixteen system colours. */
+[data-palette='win95'] {
+  --string: #800000;
+  --string-blue: #000080;
+  --string-orange: #804000;
+  --string-yellow: #5c5c00;
+  --string-green: #006000;
+}
+
+/* Bookkeeper's inks. */
+[data-palette='ledger'] {
+  --string: #a3201a;
+  --string-blue: #1f3d8a;
+  --string-orange: #9a4210;
+  --string-yellow: #6e5800;
+  --string-green: #1f5f30;
+}
+
+/* Halftone screens the portrait too: a sheet of paper with a regular grid
+   of holes over the print, so the picture comes through as dots. */
+[data-palette='halftone'] .portrait-print::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: radial-gradient(circle, transparent 0 0.9px, var(--paper) 1.4px) 0 0 / 3px 3px;
+  pointer-events: none;
+}
+
+/* Quitting (F-49): the whole window, while every part saves as it closes. */
+.quitting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-family: var(--font-chrome);
+  font-size: 12px;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: var(--paper);
 }
