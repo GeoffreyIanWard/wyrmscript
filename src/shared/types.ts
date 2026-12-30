@@ -801,6 +801,10 @@ export interface AppearanceSettings {
  */
 export const TITLE_BAR_OVERLAY_HEIGHT = 30
 
+/** F-54: the name the page opens its second window under, which is the only
+ *  one main lets it open (`main/wyrm/companion.ts`). */
+export const COMPANION_FRAME = 'wyrmstar-second-window'
+
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
   accents: '1bit',
   palette: 'paper',

@@ -4,6 +4,7 @@ import type { DocFile } from '../../../shared/types'
 import { api } from '../lib/api'
 import { orderBetween, timelineCards, type TimelineCard } from '../lib/timeline'
 import { useFocusTrap } from '../lib/useFocusTrap'
+import { useDocsVersion, useOpenDoc } from '../lib/ownWindow'
 import { useWyrm } from '../store'
 import { TimelineLineView } from './TimelineLineView'
 
@@ -77,7 +78,8 @@ export function TimelineDialog({ onClose }: { onClose: () => void }): JSX.Elemen
   const trapRef = useFocusTrap<HTMLDivElement>(onClose)
   const project = useWyrm((s) => s.project)
   const showDoc = useWyrm((s) => s.showDoc)
-  const selectDoc = useWyrm((s) => s.selectDoc)
+  const selectDoc = useOpenDoc()
+  const docsVersion = useDocsVersion()
   const setTimelineOrder = useWyrm((s) => s.setTimelineOrder)
   const setTimelineDate = useWyrm((s) => s.setTimelineDate)
   const [docs, setDocs] = useState<DocFile[] | null>(null)
@@ -90,7 +92,7 @@ export function TimelineDialog({ onClose }: { onClose: () => void }): JSX.Elemen
     return () => {
       live = false
     }
-  }, [project])
+  }, [project, docsVersion])
 
   const cards = docs && project ? timelineCards(docs, project.data.binder) : []
 

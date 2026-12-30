@@ -14,6 +14,15 @@ import type {
 import { colourOf } from '../../../shared/types'
 import { STICKER_SIZE } from '../lib/stickers'
 import { api } from '../lib/api'
+import {
+  useDocsVersion,
+  useInCompanion,
+  useOpenDoc,
+  useOpenEntity,
+  useOpenMap,
+  useOwnDocument,
+  useOwnWindow
+} from '../lib/ownWindow'
 import { useWyrm } from '../store'
 import {
   boardCards,
@@ -81,9 +90,10 @@ type Draft =
  * the key is headed for the board, which hears it. Anywhere else nothing on
  * the board would, so the tool's and the sticker's Esc keep it.
  */
-const chosenTakesEsc = (e: KeyboardEvent): boolean =>
-  document.querySelector('.board-string.chosen') != null &&
-  (e.target as Element | null)?.closest?.('.corkboard') != null
+const chosenTakesEsc = (e: KeyboardEvent): boolean => {
+  const board = (e.target as Element | null)?.closest?.('.corkboard')
+  return board?.querySelector('.board-string.chosen') != null
+}
 
 const ARROWS: Record<string, Direction | undefined> = {
   ArrowUp: 'up',
@@ -115,15 +125,20 @@ export function Corkboard({
   onCharacterGraph: () => void
   onWorldMap: () => void
 }): JSX.Element {
+  // The board's own window (F-54), under the usual names: see `ownWindow.ts`.
+  const document = useOwnDocument()
+  const window = useOwnWindow()
+  const inCompanion = useInCompanion()
+  const docsVersion = useDocsVersion()
   const project = useWyrm((s) => s.project)
   const entities = useWyrm((s) => s.entities)
   const [docs, setDocs] = useState<DocFile[] | null>(null)
-  const selectDoc = useWyrm((s) => s.selectDoc)
-  const showEntity = useWyrm((s) => s.showEntity)
+  const selectDoc = useOpenDoc()
+  const showEntity = useOpenEntity()
   const setCardPosition = useWyrm((s) => s.setCardPosition)
   const setEntityPosition = useWyrm((s) => s.setEntityPosition)
   const removeEntityFromBoard = useWyrm((s) => s.removeEntityFromBoard)
-  const showMapSheet = useWyrm((s) => s.showMapSheet)
+  const showMapSheet = useOpenMap()
   const setMapOnBoard = useWyrm((s) => s.setMapOnBoard)
   const placeMapCard = useWyrm((s) => s.placeMapCard)
   // A minimap card draws its map, so the maps' layers are read as the board
@@ -232,6 +247,20 @@ export function Corkboard({
   )
 
   /**
+   * Positions this board has set but not yet read back.
+   *
+   * Documents are read on demand, and writing a card's position does not
+   * change `project`, so nothing re-reads them — the card would return to its
+   * old slot the instant the drag ended, which is exactly the snap-back this
+   * view is supposed to have stopped doing. Holding the new position here
+   * means the card stays put the moment it is dropped, with the file write
+   * following behind it. Entity cards do not strictly need it (the store
+   * updates `entities` on write) but are held the same way so a drop behaves
+   * identically whatever the card is.
+   */
+  const [localPos, setLocalPos] = useState<Record<string, { x: number; y: number }>>({})
+
+  /**
    * Re-read the documents.
    *
    * Needed because positions live in the documents but writing one does not
@@ -252,11 +281,25 @@ export function Corkboard({
   useEffect(() => {
     if (!project) return
     let live = true
-    void api.readAllDocs(project.path).then((all) => live && setDocs(all))
+    void api.readAllDocs(project.path).then((all) => {
+      if (!live) return
+      setDocs(all)
+      // Now read back, so no longer held here. In the second window the board
+      // can stay up for days, and a position held over a newer one (moved on
+      // another computer, and synced) would hide it until it was closed.
+      const at = new Map(all.map((d) => [d.meta.id, d.meta]))
+      setLocalPos((held) => {
+        const kept = Object.entries(held).filter(
+          ([id, p]) => at.get(id)?.boardX !== p.x || at.get(id)?.boardY !== p.y
+        )
+        return kept.length === Object.keys(held).length ? held : Object.fromEntries(kept)
+      })
+    })
     return () => {
       live = false
     }
-  }, [project])
+    // The version: beside the page, scenes change while the board is up.
+  }, [project, docsVersion])
 
   // Strings are a project collection loaded by the view that shows them, the
   // way the map loads its pins — not on project open.
@@ -301,7 +344,7 @@ export function Corkboard({
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [stickerKind])
+  }, [document, stickerKind])
   const [pending, setPending] = useState<StringEnd | null>(null)
   // Whether the waiting pin came from the keyboard, which has no "where".
   const pendingByKeyboard = useRef(false)
@@ -345,7 +388,7 @@ export function Corkboard({
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [stringMode])
+  }, [document, stringMode])
 
   // Entities come from the store (they are per-project state already), so a
   // card added or taken off the board shows up without a re-read. Derived
@@ -388,25 +431,12 @@ export function Corkboard({
     if (!el) return
     setBoardWidth(el.clientWidth)
     setMeasured(true)
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver((entries) => setBoardWidth(entries[0].contentRect.width))
+    // Of its own window: one made by the other never hears of a change here.
+    if (typeof window.ResizeObserver === 'undefined') return
+    const ro = new window.ResizeObserver((entries) => setBoardWidth(entries[0].contentRect.width))
     ro.observe(el)
     return () => ro.disconnect()
-  }, [docs])
-
-  /**
-   * Positions this board has set but not yet read back.
-   *
-   * Documents are read on demand, and writing a card's position does not
-   * change `project`, so nothing re-reads them — the card would return to its
-   * old slot the instant the drag ended, which is exactly the snap-back this
-   * view is supposed to have stopped doing. Holding the new position here
-   * means the card stays put the moment it is dropped, with the file write
-   * following behind it. Entity cards do not strictly need it (the store
-   * updates `entities` on write) but are held the same way so a drop behaves
-   * identically whatever the card is.
-   */
-  const [localPos, setLocalPos] = useState<Record<string, { x: number; y: number }>>({})
+  }, [window, docs])
 
   /**
    * Stacked is a way of looking, not an arrangement. Nothing is written while
@@ -492,7 +522,7 @@ export function Corkboard({
       face.focus()
       face.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     })
-  }, [placed, adding])
+  }, [document, placed, adding])
 
   useEffect(() => {
     if (docs == null || returnedTo?.cardId == null) return
@@ -576,26 +606,40 @@ export function Corkboard({
         <span className="board-tool-pin" aria-hidden="true" />
         <span>Add Card</span>
       </button>
-      <button type="button" className="board-tool" onClick={onTimeline}>
-        <span className="board-tool-pin" aria-hidden="true" />
-        <span>Timeline</span>
-      </button>
-      <button type="button" className="board-tool" onClick={onPlotGraph}>
-        <span className="board-tool-pin" aria-hidden="true" />
-        <span>Plot Graph</span>
-      </button>
-      <button type="button" className="board-tool" onClick={onPlotlines}>
-        <span className="board-tool-pin" aria-hidden="true" />
-        <span>Plotlines</span>
-      </button>
-      <button type="button" className="board-tool" onClick={onCharacterGraph}>
-        <span className="board-tool-pin" aria-hidden="true" />
-        <span>Characters</span>
-      </button>
-      <button type="button" className="board-tool" onClick={onWorldMap}>
-        <span className="board-tool-pin" aria-hidden="true" />
-        <span>World Map</span>
-      </button>
+      {/* In the second window these are its tabs, just above. */}
+      {!inCompanion && (
+        <>
+          <button type="button" className="board-tool" onClick={onTimeline}>
+            <span className="board-tool-pin" aria-hidden="true" />
+            <span>Timeline</span>
+          </button>
+          <button type="button" className="board-tool" onClick={onPlotGraph}>
+            <span className="board-tool-pin" aria-hidden="true" />
+            <span>Plot Graph</span>
+          </button>
+          <button type="button" className="board-tool" onClick={onPlotlines}>
+            <span className="board-tool-pin" aria-hidden="true" />
+            <span>Plotlines</span>
+          </button>
+          <button type="button" className="board-tool" onClick={onCharacterGraph}>
+            <span className="board-tool-pin" aria-hidden="true" />
+            <span>Characters</span>
+          </button>
+          <button type="button" className="board-tool" onClick={onWorldMap}>
+            <span className="board-tool-pin" aria-hidden="true" />
+            <span>World Map</span>
+          </button>
+          <button
+            type="button"
+            className="board-tool"
+            data-help="second-window"
+            onClick={() => useWyrm.getState().openCompanion('corkboard')}
+          >
+            <span className="board-tool-pin" aria-hidden="true" />
+            <span>Second Window</span>
+          </button>
+        </>
+      )}
       {/* The board's order, written back to the book — the other half of
           free placement. Arrange, then apply; never on its own. Disabled when
           the board already reads in binder order, because a button that
@@ -893,7 +937,7 @@ export function Corkboard({
                 : [0, step]
         placeCard(card, card.x + dx, card.y + dy, NUDGE_SETTLE)
         // The view follows the card, or a nudge off the edge loses it.
-        requestAnimationFrame(() =>
+        window.requestAnimationFrame(() =>
           faceOf(card.id)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
         )
         return
@@ -1268,7 +1312,7 @@ export function Corkboard({
       // (Cmd-Tab, a menu), which is not the writer going anywhere.
       onBlur={(e) => {
         const to = e.relatedTarget
-        if (to instanceof Node && e.currentTarget.contains(to)) return
+        if (to != null && e.currentTarget.contains(to as Node)) return
         if (to == null && !document.hasFocus()) return
         setChosen(null)
       }}
@@ -1610,15 +1654,12 @@ export function Corkboard({
                   // when the window does.
                   if (!document.hasFocus()) return
                   // Onto the field's own colours: still in the field.
-                  if (
-                    e.relatedTarget instanceof Element &&
-                    e.relatedTarget.closest('.string-label-field')
-                  )
+                  if ((e.relatedTarget as Element | null)?.closest?.('.string-label-field') != null)
                     return
                   // Clicking away keeps what was written. One that cannot be
                   // kept (a relationship with no name) stays open with the
                   // reason, rather than taking both pins with it unannounced.
-                  const away = e.relatedTarget instanceof HTMLElement
+                  const away = e.relatedTarget != null
                   if (draft) commitDraft(!away)
                 }}
               />

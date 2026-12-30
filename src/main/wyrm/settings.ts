@@ -39,6 +39,8 @@ interface AppSettings {
   backups?: Record<string, BackupSettings>
   /** F-41: where each project's window was last left, by project path. */
   windows?: Record<string, WindowGeometry>
+  /** F-54: where the second window was last left, on whichever monitor. */
+  companionBounds?: WindowGeometry
   /** GitHub OAuth app client id — public identifier, one-time app setup. */
   syncClientId?: string
   /** OAuth token, safeStorage-encrypted when the OS keychain is available. */
@@ -74,9 +76,39 @@ export async function readSettings(): Promise<AppSettings> {
   }
 }
 
-export async function writeSettings(patch: Partial<AppSettings>): Promise<void> {
-  const current = await readSettings()
-  await fsp.writeFile(settingsFile(), JSON.stringify({ ...current, ...patch }, null, 2), 'utf8')
+/** Windows refuses a rename over a file something has open for a moment (a
+ *  virus scanner, a backup), so it is tried again before it is a failure. */
+async function replace(from: string, to: string): Promise<void> {
+  for (const wait of [20, 80, 250]) {
+    try {
+      return await fsp.rename(from, to)
+    } catch {
+      await new Promise((done) => setTimeout(done, wait))
+    }
+  }
+  await fsp.rename(from, to)
+}
+
+let writing: Promise<unknown> = Promise.resolve()
+
+/**
+ * One write at a time, each into a file beside it and then renamed over it.
+ * The second window (F-54) writes where it has been put whenever it stops
+ * moving, which can be as anything else is writing here, or as the app quits:
+ * written in place, the file was left empty, and with it went the recent
+ * projects, the backups and the GitHub sign-in.
+ */
+export function writeSettings(patch: Partial<AppSettings>): Promise<void> {
+  const next = writing
+    .catch(() => undefined)
+    .then(async () => {
+      const current = await readSettings()
+      const staging = `${settingsFile()}.new`
+      await fsp.writeFile(staging, JSON.stringify({ ...current, ...patch }, null, 2), 'utf8')
+      await replace(staging, settingsFile())
+    })
+  writing = next
+  return next
 }
 
 export async function readAppearance(): Promise<AppearanceSettings> {

@@ -39,6 +39,7 @@ import { MergeScreen } from './components/MergeScreen'
 import { CommandPalette } from './components/CommandPalette'
 import { SearchDialog } from './components/SearchDialog'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { CompanionWindow } from './components/Companion'
 import { Corkboard } from './components/Corkboard'
 import { WyrmIcon } from './components/icons'
 import { useWyrm } from './store'
@@ -47,6 +48,8 @@ import { api, isElectron } from './lib/api'
 import { summarize } from './lib/stats'
 import { errorMessage } from './lib/errors'
 import { DEFAULT_COMPILE_OPTIONS } from './lib/compile'
+import { isSecondWindowKey } from './lib/keys'
+import { pageGeometry } from './lib/pageGeometry'
 
 import { DEFAULT_APPEARANCE } from '../../shared/types'
 import type { PrinterInfo } from '../../shared/types'
@@ -795,6 +798,13 @@ function App(): JSX.Element {
         // shortcut silently did nothing on the platform it was designed for.
         e.preventDefault()
         state.toggleCorkboard()
+      } else if (isSecondWindowKey(e) && state.project) {
+        // ⌥⌘2 — the second window, open or closed (F-54). e.code as above.
+        // Ctrl+Alt+2 off the Mac.
+        e.preventDefault()
+        if (e.repeat) return
+        if (state.companion) state.closeCompanion()
+        else state.openCompanion()
       } else if (e.altKey && e.metaKey && !e.shiftKey && e.code === 'KeyT' && state.project) {
         // ⌥⌘T — Typewriter scrolling (F-37). Same e.code reasoning as ⌥⌘F.
         e.preventDefault()
@@ -858,16 +868,10 @@ function App(): JSX.Element {
       data-accents={appearance.accents}
       data-palette={appearance.palette}
       data-indent={appearance.firstLineIndent ? 'on' : 'off'}
-      style={
-        {
-          // Geometry rides as inline custom properties so the page reflows
-          // live while a stepper is held down (F-06).
-          '--measure': `${appearance.measure}ch`,
-          '--prose-size': `${appearance.fontSize}px`,
-          '--prose-leading': String(appearance.lineHeight)
-        } as CSSProperties
-      }
+      style={pageGeometry(appearance)}
     >
+      {/* F-54: draws into its own window, not here. */}
+      <CompanionWindow />
       <MenuBar
         onAbout={() => setAboutOpen(true)}
         onShortcuts={() => setShortcutsOpen(true)}
@@ -1152,6 +1156,12 @@ function App(): JSX.Element {
                   title: 'World Map',
                   subtitle: 'Corkboard',
                   run: () => useWyrm.getState().showMap()
+                },
+                {
+                  id: 'second-window',
+                  title: 'Open Second Window',
+                  subtitle: 'Corkboard',
+                  run: () => useWyrm.getState().openCompanion()
                 },
                 {
                   id: 'checkpoint',

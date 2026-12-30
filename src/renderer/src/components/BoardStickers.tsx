@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { JSX, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { useOwnDocument } from '../lib/ownWindow'
 import { STICKER_KINDS, STRING_COLOURS, colourOf } from '../../../shared/types'
 import { COLOUR_NAME, STICKER_NAME, STICKER_SIZE, stickerName } from '../lib/stickers'
 import type { BoardSticker, StickerKind, StringColour } from '../../../shared/types'
@@ -90,6 +91,7 @@ export function StickerOnBoard({
   onMoved: (dx: number, dy: number, at: { clientX: number; clientY: number }) => void
   onRemove: () => void
 }): JSX.Element {
+  const document = useOwnDocument()
   const [offset, setOffset] = useState<{ x: number; y: number } | null>(null)
   const stop = useRef<(() => void) | null>(null)
   useEffect(() => () => stop.current?.(), [])

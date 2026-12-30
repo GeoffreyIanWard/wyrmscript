@@ -1236,6 +1236,18 @@ Split out of F-50 (2026-10-28), whose Conflicts tab opens today's resolution scr
      - Guided help says the Both edits card is both computers' edits, not one computer's paragraph.
      - The test that Finish takes focus back now fails without the code it tests.
 
+### F-54 · A second window for another monitor ✅ shipped
+
+Asked for 2026-12-30: with two monitors, the page on one and the corkboard on the other, keeping the map or the characters handy while writing.
+
+Corkboard → Open Second Window (⌥⌘2), or Second Window on the board's own strip. It is an ordinary window of the system's, with tabs for the corkboard, world map, characters, timeline, plot graph and plotlines. The first time, it fills the monitor the main window is not on; after that it opens where it was left, unless that monitor is gone. A scene clicked there opens on the page in the main window, which comes forward to be written in. A character or place shows its notes there, so the page is not taken away. It follows whichever novel is in front, and waits, covered, while the merge screen is up.
+
+Decisions: it is drawn by the same page rather than being a second copy of the app, so there are never two versions of a scene to keep in step; the page and the entry editor stay in the main window only; the board and the map are each in one window at a time.
+
+It also put every write of a document, an entry and `project.json` in a queue, since a card can now be dropped while its scene is being saved, and made `settings.json` safe to write as the app quits (a write cut short left it empty).
+
+Not done: opening it again by itself at the next launch; more than one extra window; writing in it.
+
 ### F-52 · Printing a map ✅ shipped
 
 **The ask** (Geoffrey, 2026-12-01): printing a map should not look like a nightmare. A uniform, clean design, with a legend and a clear list of every named location on the map.

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { JSX, KeyboardEvent } from 'react'
 import { WORLD_MAP } from '../../../shared/types'
 import type { MapSheet } from '../../../shared/types'
+import { useOwnDocument } from '../lib/ownWindow'
 import { useWyrm } from '../store'
 import { afterKeysUp } from '../lib/keys'
 import { errorMessage } from '../lib/errors'
@@ -32,6 +33,7 @@ type Asking =
  */
 export function MapTabs(): JSX.Element | null {
   const project = useWyrm((s) => s.project)
+  const document = useOwnDocument()
   const mapId = useWyrm((s) => s.mapId)
   const pins = useWyrm((s) => s.mapPins)
   const shapes = useWyrm((s) => s.mapShapes)

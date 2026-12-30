@@ -1,11 +1,38 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, screen } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { TITLE_BAR_OVERLAY_HEIGHT } from '../shared/types'
+import { COMPANION_FRAME, TITLE_BAR_OVERLAY_HEIGHT } from '../shared/types'
+import type { WindowGeometry } from '../shared/types'
 import { registerIpc } from './wyrm/ipc'
 import { maximiseAsFullScreen } from './wyrm/maximise'
 import { createQuitGate } from './wyrm/quitGate'
+import { COMPANION_MIN, placeCompanion } from './wyrm/companion'
+import { readSettings, writeSettings } from './wyrm/settings'
+
+/** The app's own window: the one the page runs in and quitting is asked of.
+ *  Never "the first window", which can be the second one (F-54). */
+let main: BrowserWindow | null = null
+
+/** Where the second window was last left. Read once, before it can be opened,
+ *  because main has to answer for its size without waiting. */
+let companionBounds: WindowGeometry | undefined
+
+/** Remembers where the second window is put, once it has stopped moving. */
+function rememberPlace(win: BrowserWindow): void {
+  let timer: NodeJS.Timeout | undefined
+  const note = (): void => {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return
+      companionBounds = win.getNormalBounds()
+      void writeSettings({ companionBounds }).catch(() => {})
+    }, 400)
+  }
+  win.on('move', note)
+  win.on('resize', note)
+  win.on('closed', () => clearTimeout(timer))
+}
 
 function createWindow(): void {
   // Create the browser window.
@@ -66,9 +93,48 @@ function createWindow(): void {
     mainWindow.show()
   })
 
+  main = mainWindow
   mainWindow.webContents.setWindowOpenHandler((details) => {
+    // F-54: the second window, for another monitor. The page opens it empty
+    // and draws into it; nothing else is ever opened in the app.
+    if (details.frameName === COMPANION_FRAME && details.url === 'about:blank') {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          ...placeCompanion(
+            mainWindow.getBounds(),
+            screen.getAllDisplays().map((d) => d.workArea),
+            companionBounds
+          ),
+          minWidth: COMPANION_MIN.width,
+          minHeight: COMPANION_MIN.height,
+          title: 'WyrmStar',
+          backgroundColor: '#ffffff',
+          autoHideMenuBar: true,
+          // An ordinary frame of its own: it is moved between monitors, and
+          // maximised there, by what the system already gives every window.
+          titleBarStyle: 'default',
+          ...(process.platform === 'linux' ? { icon } : {})
+        }
+      }
+    }
     shell.openExternal(details.url)
     return { action: 'deny' }
+  })
+  let companion: BrowserWindow | null = null
+  mainWindow.webContents.on('did-create-window', (win) => {
+    companion = win
+    rememberPlace(win)
+    win.on('closed', () => (companion = null))
+    win.webContents.setWindowOpenHandler((details) => {
+      shell.openExternal(details.url)
+      return { action: 'deny' }
+    })
+  })
+  // It is drawn by this window's page, so it goes when this one does.
+  mainWindow.on('closed', () => {
+    main = null
+    companion?.destroy()
   })
 
   // HMR for renderer base on electron-vite cli.
@@ -83,7 +149,7 @@ function createWindow(): void {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.wyrmstar.app')
 
@@ -95,13 +161,14 @@ app.whenReady().then(() => {
   })
 
   registerIpc()
+  companionBounds = (await readSettings()).companionBounds
 
   createWindow()
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (!main) createWindow()
   })
 })
 
@@ -110,9 +177,8 @@ app.whenReady().then(() => {
 // checkpointed before the app goes (`wyrm/quitGate.ts`).
 const quitGate = createQuitGate({
   ask: () => {
-    const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
-    if (!win) return false
-    win.webContents.send('app:quit-requested')
+    if (!main || main.isDestroyed()) return false
+    main.webContents.send('app:quit-requested')
     return true
   },
   quit: () => app.quit(),

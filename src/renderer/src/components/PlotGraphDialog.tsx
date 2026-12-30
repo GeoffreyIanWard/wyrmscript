@@ -14,6 +14,7 @@ import {
 } from '../lib/plotGraph'
 import { findMasterPlot, MASTER_PLOTS, sampleMasterPlot } from '../lib/masterPlots'
 import { useFocusTrap } from '../lib/useFocusTrap'
+import { useDocsVersion, useOpenDoc } from '../lib/ownWindow'
 import { useWyrm } from '../store'
 
 /**
@@ -47,7 +48,8 @@ export function PlotGraphDialog({ onClose }: { onClose: () => void }): JSX.Eleme
   const trapRef = useFocusTrap<HTMLDivElement>(onClose)
   const project = useWyrm((s) => s.project)
   const showDoc = useWyrm((s) => s.showDoc)
-  const selectDoc = useWyrm((s) => s.selectDoc)
+  const selectDoc = useOpenDoc()
+  const docsVersion = useDocsVersion()
   const setTension = useWyrm((s) => s.setTension)
   const [docs, setDocs] = useState<DocFile[] | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
@@ -64,7 +66,7 @@ export function PlotGraphDialog({ onClose }: { onClose: () => void }): JSX.Eleme
     return () => {
       live = false
     }
-  }, [project])
+  }, [project, docsVersion])
 
   // The scenes in the binder: a trashed scene's file is still on disk, and
   // would otherwise count in an act and stretch the graph.

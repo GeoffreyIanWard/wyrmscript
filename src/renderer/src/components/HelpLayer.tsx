@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { JSX } from 'react'
 import { useWyrm } from '../store'
+import { useOwnDocument, useOwnWindow } from '../lib/ownWindow'
 import { HELP_TOPICS, tipPosition } from '../lib/help'
 
 /**
@@ -19,6 +20,9 @@ import { HELP_TOPICS, tipPosition } from '../lib/help'
  * also what stops it being a mode you end up in by accident and cannot leave.
  */
 export function HelpLayer(): JSX.Element | null {
+  // One in each window (F-54), explaining what is in its own.
+  const document = useOwnDocument()
+  const window = useOwnWindow()
   const helpMode = useWyrm((s) => s.helpMode)
   const setHelpMode = useWyrm((s) => s.setHelpMode)
   const [at, setAt] = useState<{ id: string; x: number; y: number } | null>(null)
@@ -73,7 +77,7 @@ export function HelpLayer(): JSX.Element | null {
       // tip the next time help is switched on.
       setAt(null)
     }
-  }, [helpMode, setHelpMode])
+  }, [document, window, helpMode, setHelpMode])
 
   if (!helpMode) return null
   const topic = at ? HELP_TOPICS[at.id] : null

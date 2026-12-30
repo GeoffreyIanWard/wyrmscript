@@ -46,6 +46,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: 'Moving around',
     items: [
       { keys: '⌥⌘B', what: 'Corkboard and back' },
+      { keys: '⌥⌘2', what: 'Open or close the second window' },
       { keys: '⌘K', what: 'Go to anything' },
       { keys: '⇧⌘F', what: 'Search the project' },
       { keys: 'Esc', what: 'Back, or close what is open' },

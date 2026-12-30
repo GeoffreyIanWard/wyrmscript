@@ -1035,7 +1035,8 @@ export function createMockApi(): WyrmApi {
  */
 const inFlight = new Set<Promise<unknown>>()
 
-function track(result: Promise<unknown>): void {
+/** Also for work waiting to call the bridge: a write queued behind another. */
+export function trackInFlight(result: Promise<unknown>): void {
   inFlight.add(result)
   result.then(
     () => inFlight.delete(result),
@@ -1044,7 +1045,7 @@ function track(result: Promise<unknown>): void {
 }
 
 /** For tests: a call a spy has replaced is not tracked, so say it is. */
-export const __trackInFlight = track
+export const __trackInFlight = trackInFlight
 
 function tracked(raw: WyrmApi): WyrmApi {
   const out: Record<string, unknown> = {}
@@ -1056,7 +1057,7 @@ function tracked(raw: WyrmApi): WyrmApi {
     }
     out[key] = (...args: unknown[]) => {
       const result = fn.apply(raw, args)
-      if (result instanceof Promise) track(result)
+      if (result instanceof Promise) trackInFlight(result)
       return result
     }
   }

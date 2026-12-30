@@ -136,3 +136,30 @@ describe('recentProjects', () => {
     ])
   })
 })
+
+describe('writing settings (F-54)', () => {
+  it('keeps every change made at once, and never leaves the file half-written', async () => {
+    const { readSettings, writeSettings } = await import('../src/main/wyrm/settings')
+    await writeSettings({ githubLogin: 'writer' })
+
+    // What the second window does as it is moved, while other things save.
+    const place = { x: 1, y: 2, width: 900, height: 700 }
+    const writes = Promise.all([
+      writeSettings({ companionBounds: place }),
+      writeSettings({ lastProjectPath: '/novel.wyrm' }),
+      writeSettings({ syncClientId: 'id' })
+    ])
+    let done = false
+    void writes.then(() => (done = true))
+    while (!done) {
+      const text = await fsp.readFile(join(userDataDir, 'settings.json'), 'utf8')
+      expect(JSON.parse(text).githubLogin).toBe('writer')
+    }
+    expect(await readSettings()).toEqual({
+      githubLogin: 'writer',
+      companionBounds: place,
+      lastProjectPath: '/novel.wyrm',
+      syncClientId: 'id'
+    })
+  })
+})
