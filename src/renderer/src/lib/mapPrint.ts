@@ -1,8 +1,16 @@
 import type { MapBounds, MapStampKind } from '../../../shared/types'
 import { base64Utf8, escapeHtml } from './compile'
-import { isStamp, labelAnchor, MARK_NAME, STAMP_ORDER } from './mapMarks'
+import { isStamp, MARK_NAME, STAMP_ORDER } from './mapMarks'
 import { DRAW_ORDER, KIND_NAME } from './mapShapes'
-import { legendSwatch, mapPictureSvg, pictureFrame, referenceGrid, referenceOf } from './mapPicture'
+import {
+  legendSwatch,
+  mapPictureSvg,
+  pictureFrame,
+  referenceGrid,
+  referenceOf,
+  shapeNameAt,
+  wholeMap
+} from './mapPicture'
 import type { LegendSymbol, MapPictureInput, ReferenceGrid } from './mapPicture'
 
 /**
@@ -52,8 +60,10 @@ export function legendOf(input: Pick<MapPictureInput, 'shapes' | 'marks' | 'pins
   for (const kind of DRAW_ORDER) {
     if (!shapes.has(kind)) continue
     out.push({ symbol: { kind: 'shape', shape: kind }, label: KIND_NAME[kind] })
-    // The dots are the sea only where there is land to be the sea round.
-    if (kind === 'land') out.push({ symbol: { kind: 'sea' }, label: 'Sea' })
+    // The dots are the sea only where there is land to be the sea round, and
+    // there is none round land that is the whole map.
+    if (kind === 'land' && !input.shapes.some((s) => s.edge?.way === 'all'))
+      out.push({ symbol: { kind: 'sea' }, label: 'Sea' })
   }
   if (input.pins.some((p) => !p.stamp)) out.push({ symbol: { kind: 'place' }, label: 'Place' })
   const stamps = new Set<MapStampKind>([
@@ -95,12 +105,13 @@ export function mapIndex(
   withinOf: (entityId: string) => string | undefined = () => undefined
 ): IndexEntry[] {
   const out: IndexEntry[] = []
+  const whole = wholeMap(input)
   for (const shape of input.shapes) {
     if (!shape.name) continue
     out.push({
       name: shape.name,
       what: KIND_NAME[shape.kind].toLowerCase(),
-      ref: referenceOf(grid, labelAnchor(shape))
+      ref: referenceOf(grid, shapeNameAt(shape, whole))
     })
   }
   for (const mark of input.marks) {

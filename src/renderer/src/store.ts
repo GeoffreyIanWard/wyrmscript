@@ -35,6 +35,7 @@ import type {
   MapMark,
   MapMarkKind,
   MapStampKind,
+  MapEdge,
   MapShape,
   MapShapeKind,
   Plotline,
@@ -824,7 +825,11 @@ interface WyrmState {
    * the kind (land and areas need three, a border two). Points are rounded
    * to whole map pixels.
    */
-  createMapShape(kind: MapShapeKind, points: { x: number; y: number }[]): Promise<MapShape | null>
+  createMapShape(
+    kind: MapShapeKind,
+    points: { x: number; y: number }[],
+    edge?: MapEdge
+  ): Promise<MapShape | null>
   /**
    * Replace a shape's points, in the project at `path` whether or not it is
    * still in front — the same reason as `moveMapPinAt`: an edit can be
@@ -833,7 +838,12 @@ interface WyrmState {
    * reshape that novel's shape). A shape removed in the meantime is not
    * brought back, and too few points for the kind writes nothing.
    */
-  updateMapShapeAt(path: string, id: string, points: { x: number; y: number }[]): Promise<void>
+  updateMapShapeAt(
+    path: string,
+    id: string,
+    points: { x: number; y: number }[],
+    edge?: MapEdge
+  ): Promise<void>
   deleteMapShape(shape: MapShape): Promise<void>
   /**
    * Name (or clear) a drawn shape, in the project at `path` — path-addressed
@@ -3493,13 +3503,14 @@ export const useWyrm = create<WyrmState>((set, get) => {
       patchSliceAt(project.path, () => ({ mapShapes }))
     },
 
-    async createMapShape(kind, points) {
+    async createMapShape(kind, points, edge) {
       const { project } = get()
       if (!project) return null
       const rounded = roundPoints(points)
-      if (rounded.length < minShapePoints(kind)) return null
+      if (rounded.length < minShapePoints(kind, edge)) return null
       const now = new Date().toISOString()
       const shape: MapShape = { id: newId(), kind, points: rounded, created: now, modified: now }
+      if (edge) shape.edge = edge
       const map = storedMapId(sheetOf(project.data, get().mapId).id)
       if (map) shape.map = map
       await api.writeMapShape(project.path, shape)
@@ -3508,7 +3519,7 @@ export const useWyrm = create<WyrmState>((set, get) => {
       return shape
     },
 
-    async updateMapShapeAt(path, id, points) {
+    async updateMapShapeAt(path, id, points, edge) {
       return serializeRecord(path, `shape\0${id}`, async () => {
         const now = get()
         const focused = now.project?.path === path
@@ -3516,8 +3527,8 @@ export const useWyrm = create<WyrmState>((set, get) => {
         const found = shapes?.find((s) => s.id === id)
         if (!found) return
         const rounded = roundPoints(points)
-        if (rounded.length < minShapePoints(found.kind)) return
-        const updated: MapShape = { ...found, points: rounded }
+        if (rounded.length < minShapePoints(found.kind, edge ?? found.edge)) return
+        const updated: MapShape = { ...found, points: rounded, ...(edge ? { edge } : {}) }
         await api.writeMapShape(path, updated)
         const after = get()
         if (after.project?.path === path) {

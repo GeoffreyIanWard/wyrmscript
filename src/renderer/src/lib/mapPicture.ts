@@ -18,6 +18,7 @@ import {
   STAMP_W,
   stampNameAt
 } from './mapMarks'
+import { BEYOND, groundOf, outlineOf } from './mapEdge'
 import { corners, DRAW_ORDER, pathFor } from './mapShapes'
 import { boundsOf } from './worldMap'
 import type { Point } from './worldMap'
@@ -141,8 +142,8 @@ export interface Lettering {
 
 /**
  * Every name the picture letters, and where — as the screen letters them:
- * land and areas in spaced capitals at their middle; a river in italics above
- * its water; roads, railways and borders small, above the line; a stamp's
+ * land and areas in spaced capitals at their middle, a lake in italics at
+ * its own; a river in italics above its water; roads, railways and borders small, above the line; a stamp's
  * name under it; a free label large, italic and widely spaced; a place's name
  * under its ring, or under its stamp. In drawing order: features, marks,
  * places. `s` is the picture's `letterScale`: every size and every gap
@@ -150,11 +151,15 @@ export interface Lettering {
  */
 export function lettering(input: MapPictureInput, s = 1): Lettering[] {
   const out: Lettering[] = []
+  const whole = wholeMap(input)
   for (const shape of input.shapes) {
     if (!shape.name) continue
-    const at = labelAnchor(shape)
+    const at = shapeNameAt(shape, whole)
     if (shape.kind === 'land' || shape.kind === 'area')
       out.push({ at, words: shape.name.toUpperCase(), size: 11 * s, spacing: 2.2 * s })
+    // Water is named in italics, as a river is, set in the middle of it.
+    else if (shape.kind === 'water')
+      out.push({ at, words: shape.name, size: 12 * s, italic: true, spacing: 1.2 * s })
     else if (shape.kind === 'river')
       out.push({
         at: { x: at.x, y: at.y - 11 * s },
@@ -202,6 +207,19 @@ export function letteringWidth(l: Lettering): number {
   return l.words.length * (l.size * (caps ? 0.75 : 0.6) + (l.spacing ?? 0))
 }
 
+/** The map's whole extent: its stored one, and everything drawn on it. */
+export function wholeMap(
+  input: Pick<MapPictureInput, 'mapBounds' | 'pins' | 'shapes' | 'marks'>
+): MapBounds {
+  return boundsOf(input.mapBounds, drawnExtent(input.pins, input.shapes, input.marks))
+}
+
+/** Where a shape's name goes, on a map this size: in the middle of all of
+ *  it that is on the map, where it runs off the edge. */
+export function shapeNameAt(shape: MapShape, whole: MapBounds): Point {
+  return labelAnchor({ kind: shape.kind, points: outlineOf(shape, whole) })
+}
+
 /** The corners of each name's box. */
 function letteringExtent(input: MapPictureInput, s: number): Point[] {
   return lettering(input, s).flatMap((l) => {
@@ -223,9 +241,14 @@ function letteringExtent(input: MapPictureInput, s: number): Point[] {
  */
 export function pictureFrame(input: MapPictureInput, trim: boolean, letterScale = 1): MapBounds {
   const drawn = drawnExtent(input.pins, input.shapes, input.marks)
-  const whole = boundsOf(input.mapBounds, drawn)
+  const whole = wholeMap(input)
   if (!trim || drawn.length === 0) return whole
-  const points = [...drawn, ...letteringExtent(input, letterScale)]
+  const points = [
+    ...drawn,
+    // Land that runs off the map is drawn all the way to its edge.
+    ...input.shapes.flatMap((shape) => (shape.edge ? outlineOf(shape, whole) : [])),
+    ...letteringExtent(input, letterScale)
+  ]
   const xs = points.map((p) => p.x)
   const ys = points.map((p) => p.y)
   const x0 = Math.max(whole.x, Math.floor(Math.min(...xs) - TRIM_MARGIN))
@@ -291,6 +314,7 @@ const n1 = (v: number): number => Math.round(v * 10) / 10
 /** How each kind of shape is drawn: the screen's `.map-shape.<kind>` rules. */
 const SHAPE_STYLE: Record<MapShapeKind, string> = {
   land: `fill="${PAPER}" stroke="${INK}" stroke-width="2" stroke-linejoin="round"`,
+  water: `fill="url(#WATER)" stroke="${INK}" stroke-width="2" stroke-linejoin="round"`,
   area: `fill="url(#HATCH)" stroke="${INK}" stroke-width="1.5" stroke-dasharray="6 3"`,
   border: `fill="none" stroke="${INK}" stroke-width="2" stroke-dasharray="12 4 2 4"`,
   river: `fill="none" stroke="${INK}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"`,
@@ -330,7 +354,12 @@ function roadCasing(d: string): string {
 
 /** One shape as the screen draws it: the coast's ripple under land, the
  *  body, and a wall's battlements and towers or a railway's sleepers. */
-function shapeParts(kind: MapShapeKind, points: Point[], origin: Point, hatchId: string): string[] {
+function shapeParts(
+  kind: MapShapeKind,
+  points: Point[],
+  origin: Point,
+  ids: { hatch: string; water: string; shore: string; grid?: string }
+): string[] {
   const parts: string[] = []
   const d = pathFor(kind, points, origin)
   // The coast's ripple: a dotted halo under the land, whose fill hides
@@ -339,7 +368,18 @@ function shapeParts(kind: MapShapeKind, points: Point[], origin: Point, hatchId:
     parts.push(
       `<path d="${d}" fill="none" stroke="${INK}" stroke-width="12" stroke-dasharray="1 3" stroke-linecap="butt" stroke-linejoin="miter"/>`
     )
-  parts.push(`<path d="${d}" ${SHAPE_STYLE[kind].replace('#HATCH', `#${hatchId}`)}/>`)
+  parts.push(
+    `<path d="${d}" ${SHAPE_STYLE[kind].replace('#HATCH', `#${ids.hatch}`).replace('#WATER', `#${ids.water}`)}/>`
+  )
+  // Water's hachures stand off its shore into the water, as a coast's do: the
+  // same ticks, cut to the inside of it.
+  if (kind === 'water') {
+    if (ids.grid) parts.push(`<path d="${d}" fill="url(#${ids.grid})"/>`)
+    parts.push(
+      `<clipPath id="${ids.shore}"><path d="${d}"/></clipPath>`,
+      `<path d="${d}" clip-path="url(#${ids.shore})" fill="none" stroke="${INK}" stroke-width="12" stroke-dasharray="1 3" stroke-linecap="butt" stroke-linejoin="miter"/>`
+    )
+  }
   // A wall's battlements and corner towers, as the screen draws them.
   if (kind === 'wall') {
     parts.push(
@@ -373,6 +413,16 @@ function patterns(sea: string, hatch: string): string {
     `</pattern>` +
     `<pattern id="${hatch}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
     `<path d="M 0 0 V 8" stroke="${INK}" stroke-width="1"/>` +
+    `</pattern>`
+  )
+}
+
+/** The water's fill: the sea's dots, on paper, since there is land under it. */
+function waterPattern(id: string): string {
+  return (
+    `<pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse">` +
+    `<rect width="6" height="6" fill="${PAPER}"/>` +
+    `<rect x="0" y="0" width="1" height="1" fill="${INK}"/><rect x="3" y="3" width="1" height="1" fill="${INK}"/>` +
     `</pattern>`
   )
 }
@@ -423,6 +473,7 @@ export function mapPictureSvg(
   parts.push(
     `<defs>` +
       patterns(id('sea'), id('hatch')) +
+      (input.shapes.some((s) => s.kind === 'water') ? waterPattern(id('water')) : '') +
       `<pattern id="${id('grid')}" width="100" height="100" patternUnits="userSpaceOnUse" x="${gx}" y="${gy}">` +
       `<path d="M 0 0 H 100 M 0 0 V 100" fill="none" stroke="${INK}" stroke-width="1" stroke-dasharray="1 5"/>` +
       `</pattern>` +
@@ -433,11 +484,42 @@ export function mapPictureSvg(
   if (options.grid)
     parts.push(`<rect width="${width}" height="${height}" fill="url(#${id('grid')})"/>`)
 
+  const whole = wholeMap(input)
+  // Past the map's edge, so an outline that runs off it shows no line there.
+  const outline = (shape: MapShape): Point[] => outlineOf(shape, whole, BEYOND)
+  const idsFor = (n: number): Parameters<typeof shapeParts>[3] => ({
+    hatch: id('hatch'),
+    water: id('water'),
+    shore: id(`shore-${n}`),
+    ...(options.grid ? { grid: id('grid') } : {})
+  })
+  groundOf(input.shapes, whole).forEach(({ shape, within }, n) => {
+    const drawn = shapeParts(shape.kind, outline(shape), origin, idsFor(n))
+    if (!within) {
+      parts.push(...drawn)
+      return
+    }
+    // Water lying partly off the land is drawn only on it, and over its coast
+    // and hachures: a bay opens onto the sea. The mask's white is a word, not
+    // #fff, because the board repaints that in the palette's paper.
+    const mask = id(`land-${n}`)
+    parts.push(
+      `<mask id="${mask}" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}">` +
+        within
+          .map(
+            (land) =>
+              `<path d="${pathFor('land', outline(land), origin)}" fill="white" stroke="white" stroke-width="12"/>`
+          )
+          .join('') +
+        `</mask><g mask="url(#${mask})">${drawn.join('')}</g>`
+    )
+  })
   for (const kind of DRAW_ORDER) {
+    if (kind === 'land' || kind === 'water') continue
     const ofKind = input.shapes.filter((s) => s.kind === kind)
     if (kind === 'road')
       for (const s of ofKind) parts.push(roadCasing(pathFor(kind, s.points, origin)))
-    for (const s of ofKind) parts.push(...shapeParts(kind, s.points, origin, id('hatch')))
+    for (const s of ofKind) parts.push(...shapeParts(kind, outline(s), origin, idsFor(0)))
   }
 
   const shift = (p: Point): Point => ({ x: p.x - origin.x, y: p.y - origin.y })
@@ -565,6 +647,13 @@ const SWATCH_POINTS: Record<MapShapeKind, Point[]> = {
     { x: 33, y: 22 },
     { x: 14, y: 23 }
   ],
+  water: [
+    { x: 8, y: 11 },
+    { x: 20, y: 6 },
+    { x: 36, y: 9 },
+    { x: 34, y: 21 },
+    { x: 13, y: 22 }
+  ],
   area: [
     { x: 6, y: 6 },
     { x: 38, y: 6 },
@@ -607,13 +696,23 @@ export function legendSwatch(symbol: LegendSymbol, idPrefix = ''): string {
   const parts: string[] = [`<rect width="${SWATCH_W}" height="${SWATCH_H}" fill="${PAPER}"/>`]
   const origin = { x: 0, y: 0 }
   const centre = { x: SWATCH_W / 2, y: SWATCH_H / 2 }
-  // The sea, and land with the sea round it, are boxed as a key's colours are.
-  const boxed = symbol.kind === 'sea' || (symbol.kind === 'shape' && symbol.shape === 'land')
-  if (boxed) parts.push(`<rect width="${SWATCH_W}" height="${SWATCH_H}" fill="url(#${sea})"/>`)
+  // The sea, land with the sea round it and water with land round it are
+  // boxed as a key's colours are.
+  const water = symbol.kind === 'shape' && symbol.shape === 'water'
+  const boxed =
+    symbol.kind === 'sea' || water || (symbol.kind === 'shape' && symbol.shape === 'land')
+  if (boxed && !water)
+    parts.push(`<rect width="${SWATCH_W}" height="${SWATCH_H}" fill="url(#${sea})"/>`)
   if (symbol.kind === 'shape') {
     const points = SWATCH_POINTS[symbol.shape]
     if (symbol.shape === 'road') parts.push(roadCasing(pathFor('road', points, origin)))
-    parts.push(...shapeParts(symbol.shape, points, origin, hatch))
+    parts.push(
+      ...shapeParts(symbol.shape, points, origin, {
+        hatch,
+        water: `${idPrefix}water`,
+        shore: `${idPrefix}shore`
+      })
+    )
   } else if (symbol.kind === 'place') parts.push(placeRing(centre))
   else if (symbol.kind === 'stamp') parts.push(stamp(symbol.stamp, centre, 0.85))
   if (boxed)
@@ -622,7 +721,7 @@ export function legendSwatch(symbol: LegendSymbol, idPrefix = ''): string {
     )
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${SWATCH_W}" height="${SWATCH_H}" viewBox="0 0 ${SWATCH_W} ${SWATCH_H}">` +
-    `<defs>${patterns(sea, hatch)}</defs>` +
+    `<defs>${patterns(sea, hatch)}${water ? waterPattern(`${idPrefix}water`) : ''}</defs>` +
     parts.join('') +
     `</svg>`
   )

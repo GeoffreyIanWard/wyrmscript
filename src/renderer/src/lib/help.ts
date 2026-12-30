@@ -164,7 +164,15 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
   },
   'map-draw': {
     title: 'Drawing the map',
-    body: 'Every tool but the Hand draws point by point: click to put each point down. Land and Area are outlines — click the first point (or press Return) to close one. Border, River, Road, Railway and Wall are lines — Return finishes one; a river bends through its points. Backspace takes the last point back; Esc drops the shape. From the keyboard, Option and the arrows move a cursor and Space puts a point down. Dragging still moves the map, and pins stay out of the way while you draw. The Hand selects a shape to change it: drag a corner (or Option and the arrows), click a dotted dot to add one, Delete to take one out, or Delete on the shape to remove it.'
+    body: 'Every tool but the Hand draws point by point: click to put each point down. Land, Water and Area are outlines — click the first point (or press Return) to close one. For one that runs off the map, start at the map’s edge (or just past it) and click along to another edge; then click the side that is land. Water makes lakes, and bays and inlets where it crosses a coast; an island goes in a lake with Land. Border, River, Road, Railway and Wall are lines — Return or a double-click finishes one; a river bends through its points. Backspace takes the last point back; Esc drops the shape. From the keyboard, Option and the arrows move a cursor and Space puts a point down. Dragging still moves the map, and pins stay out of the way while you draw. The Hand selects a shape to change it: drag a corner (or Option and the arrows), click a dotted dot to add one, Delete to take one out, or Delete on the shape to remove it.'
+  },
+  'map-all-land': {
+    title: 'All land',
+    body: 'Makes the whole map land, for a country with no coast on it, however large the map grows. Then draw its lakes with Water — or a sea, from one edge of the map to another. Choose it with the Hand and press Delete to take it off again.'
+  },
+  'map-other-side': {
+    title: 'Other side',
+    body: 'This outline runs off the edge of the map. Other Side turns it over: the coast stays where it is, and the land goes to the other side of it.'
   },
   'map-marks': {
     title: 'Stamps and labels',
