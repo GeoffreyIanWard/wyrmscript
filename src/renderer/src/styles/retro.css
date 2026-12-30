@@ -6611,3 +6611,84 @@ button.string-label:focus-visible {
   color: var(--ink);
   background: var(--paper);
 }
+
+/* ---------- the second window (F-54) ---------- */
+
+.companion-bar {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  height: 30px;
+  padding-right: 8px;
+  background: var(--paper);
+  border-bottom: 2px solid var(--ink);
+  font-size: 12px;
+}
+
+.companion-bar .spacer {
+  flex: 1;
+}
+
+.companion-bar .help-toggle {
+  align-self: center;
+}
+
+.companion-tab {
+  padding: 0 14px;
+  border-right: 1px solid var(--ink);
+  white-space: nowrap;
+}
+
+.companion-tab.on,
+.companion-tab:active {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.companion-tab:focus-visible {
+  outline: 1px dashed var(--ink);
+  outline-offset: -4px;
+}
+
+.companion-tab.on:focus-visible {
+  outline-color: var(--paper);
+}
+
+/* The merge screen is up in the main window: hidden, not taken down, as the
+   panes it covers there are. */
+.companion .window-body.covered {
+  visibility: hidden;
+}
+
+.companion-wait {
+  padding: 40px 24px;
+  text-align: center;
+  font-size: 12px;
+}
+
+/* A dialog drawn as the whole view. */
+.companion-view > .dialog-overlay {
+  position: static;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.companion-view > .dialog-overlay > .dialog {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  max-height: none;
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
+
+.companion-view > .dialog-overlay > .dialog > .title-bar,
+.companion-view > .dialog-overlay > .dialog > .dialog-buttons {
+  display: none;
+}
+
+.companion-view > .dialog-overlay > .dialog > .dialog-body {
+  flex: 1;
+}

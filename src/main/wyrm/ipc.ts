@@ -755,13 +755,15 @@ export function registerIpc(): void {
     return next
   })
 
-  ipcMain.handle('window:titleBarOverlay', (_e, color: string, symbolColor: string) => {
+  ipcMain.handle('window:titleBarOverlay', (e, color: string, symbolColor: string) => {
     // Guarded twice over: `setTitleBarOverlay` throws outright on a window
     // that wasn't created with `titleBarOverlay`, which is every window off
     // Windows — an unguarded call would reject into the renderer on macOS
     // and Linux on every palette change.
     if (process.platform !== 'win32') return
-    focusedWindow()?.setTitleBarOverlay({
+    // The window that asked, not the focused one: the second window (F-54)
+    // has an ordinary frame, and the call throws on it.
+    BrowserWindow.fromWebContents(e.sender)?.setTitleBarOverlay({
       color,
       symbolColor,
       height: TITLE_BAR_OVERLAY_HEIGHT

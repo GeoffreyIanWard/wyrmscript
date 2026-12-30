@@ -88,6 +88,7 @@ export function MenuBar({
   const typewriterMode = useWyrm((s) => s.typewriterMode)
   // A boolean, not the view object: the label flips between the two places a
   // writer works, so the menu has to re-render when the board opens or closes.
+  const companionOpen = useWyrm((s) => s.companion != null)
   const onBoard = useWyrm((s) => s.mainView.kind === 'corkboard')
   const mainViewKind = useWyrm((s) => s.mainView.kind)
   const padEditor = useWyrm((s) => s.padEditor)
@@ -370,7 +371,20 @@ export function MenuBar({
           disabled: !hasProject,
           action: onCharacterGraph
         },
-        { kind: 'item', label: 'World Map', disabled: !hasProject, action: onWorldMap }
+        { kind: 'item', label: 'World Map', disabled: !hasProject, action: onWorldMap },
+        { kind: 'sep' },
+        {
+          // F-54: any of these on another monitor, beside the page.
+          kind: 'item',
+          label: companionOpen ? 'Close Second Window' : 'Open Second Window',
+          shortcut: '⌥⌘2',
+          disabled: !hasProject,
+          action: () => {
+            const state = useWyrm.getState()
+            if (state.companion) state.closeCompanion()
+            else state.openCompanion()
+          }
+        }
       ]
     },
     {

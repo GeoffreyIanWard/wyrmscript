@@ -12,6 +12,13 @@ import type {
   MapShapeKind,
   MapStampKind
 } from '../../../shared/types'
+import {
+  useDocsVersion,
+  useOpenDoc,
+  useOpenEntity,
+  useOwnDocument,
+  useOwnWindow
+} from '../lib/ownWindow'
 import { useWyrm } from '../store'
 import { StampGlyph, StampPalette } from './StampPalette'
 import { MapScalePanel } from './MapScalePanel'
@@ -194,6 +201,9 @@ function MapSheetView({
    *  read as this one is shown, and written as it goes. */
   views: Map<string, MapView>
 }): JSX.Element {
+  // This map's own window (F-54), under the usual names: see `ownWindow.ts`.
+  const document = useOwnDocument()
+  const window = useOwnWindow()
   const [lastView] = useState(() => views.get(sheet.id))
   const project = useWyrm((s) => s.project)
   const entities = useWyrm((s) => s.entities)
@@ -215,8 +225,8 @@ function MapSheetView({
   const printOpen = useWyrm((s) => s.mapPrintFor != null && s.mapPrintFor === s.project?.path)
   const openMapPrint = useWyrm((s) => s.openMapPrint)
   const closeMapPrint = useWyrm((s) => s.closeMapPrint)
-  const showEntity = useWyrm((s) => s.showEntity)
-  const selectDoc = useWyrm((s) => s.selectDoc)
+  const showEntity = useOpenEntity()
+  const selectDoc = useOpenDoc()
   const allShapes = useWyrm((s) => s.mapShapes)
   const mapShapes = useMemo(() => recordsOn(allShapes, sheet.id, data), [allShapes, sheet.id, data])
   const loadMapShapes = useWyrm((s) => s.loadMapShapes)
@@ -428,7 +438,7 @@ function MapSheetView({
     // its own event, and the list must close for it all the same.
     document.addEventListener('pointerdown', away, true)
     return () => document.removeEventListener('pointerdown', away, true)
-  }, [sceneList])
+  }, [document, sceneList])
 
   /* ---------- moving pins ---------- */
 
@@ -618,7 +628,7 @@ function MapSheetView({
       panel?.removeEventListener('scroll', close)
       window.removeEventListener('resize', close)
     }
-  }, [placeOpen])
+  }, [document, window, placeOpen])
   const paletteToggle = useRef<HTMLButtonElement | null>(null)
   // Where the keyboard draws: a cursor moved by Option and the arrows, which
   // Space puts a point down at. Shown only when the map has keyboard focus.
@@ -2501,9 +2511,11 @@ export function WorldMap(): JSX.Element {
   // Where each map was being looked at, so flipping between two keeps both.
   const [views] = useState(() => new Map<string, MapView>())
   // The scenes and where each happens, read once as the map opens: a scene's
-  // place is set on the back of its card, never while the map is up.
+  // place is set on the back of its card, never while the map is up — unless
+  // the map is in the second window, where they are read again as they change.
   const loadAllDocs = useWyrm((s) => s.loadAllDocs)
   const projectPath = useWyrm((s) => s.project?.path)
+  const docsVersion = useDocsVersion()
   const [docs, setDocs] = useState<DocFile[]>([])
   useEffect(() => {
     if (!projectPath) return
@@ -2515,7 +2527,7 @@ export function WorldMap(): JSX.Element {
     return () => {
       live = false
     }
-  }, [projectPath, loadAllDocs])
+  }, [projectPath, loadAllDocs, docsVersion])
   const binder = data?.binder
   const scenes = useMemo(() => (binder ? scenesOf(docs, binder) : []), [docs, binder])
   const sheet = data ? sheetOf(data, shown) : null

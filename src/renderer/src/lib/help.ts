@@ -258,6 +258,10 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     title: 'Tidy',
     body: 'Puts every card back into a grid in binder order and forgets where they were. The way back from an arrangement that has stopped helping.'
   },
+  'second-window': {
+    title: 'The second window',
+    body: 'The corkboard, the map or your cast on another monitor while you write in the main window. Click a scene here and it opens on the page there. Click a character or a place and its notes open here, beside what you were looking at. It is the same novel in both, so nothing needs saving twice.'
+  },
   'board-tools': {
     title: "The board's tools",
     body: 'The same scenes seen other ways — a timeline, a plot graph, your plotlines, your cast and a map — pinned here because they are the same material, not five separate features. Beside them, the tools for the board itself: Add Card, Apply Order and its Undo, String, Stack and Tidy.'

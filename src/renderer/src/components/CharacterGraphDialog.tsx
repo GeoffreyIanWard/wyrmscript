@@ -3,6 +3,7 @@ import type { JSX } from 'react'
 import type { Relationship } from '../../../shared/types'
 import { clusterCharacters, orderedClusters } from '../lib/characterGraph'
 import { useFocusTrap } from '../lib/useFocusTrap'
+import { useOpenEntity } from '../lib/ownWindow'
 import { useWyrm } from '../store'
 
 /**
@@ -30,7 +31,7 @@ export function CharacterGraphDialog({ onClose }: { onClose: () => void }): JSX.
   const loadRelationships = useWyrm((s) => s.loadRelationships)
   const createRelationship = useWyrm((s) => s.createRelationship)
   const deleteRelationship = useWyrm((s) => s.deleteRelationship)
-  const showEntity = useWyrm((s) => s.showEntity)
+  const showEntity = useOpenEntity()
 
   const [fromId, setFromId] = useState('')
   const [toId, setToId] = useState('')

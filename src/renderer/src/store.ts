@@ -60,7 +60,12 @@ import {
   storedMapId,
   WORLD_MAP
 } from '../../shared/types'
-import { api, apiSettled } from './lib/api'
+import { api, apiSettled, trackInFlight } from './lib/api'
+import {
+  closeCompanionWindow,
+  focusCompanionWindow,
+  openCompanionWindow
+} from './lib/companionWindow'
 import { isConnected } from './lib/syncState'
 import { errorMessage } from './lib/errors'
 import { compile, compileFileName, PAGED_FORMATS, renderHtml } from './lib/compile'
@@ -148,6 +153,13 @@ export type MainView =
       stacked?: boolean
       pulled?: string[]
     }
+
+/** F-54: what the second window can show. */
+export type CompanionView =
+  'corkboard' | 'map' | 'characters' | 'timeline' | 'plot-graph' | 'plotlines'
+
+/** What the second window showed last, for when it is opened again. */
+let lastCompanion: CompanionView = 'corkboard'
 
 function newId(): string {
   return Math.random().toString(36).slice(2, 10)
@@ -687,6 +699,22 @@ interface WyrmState {
   showStats(): void
   /** The corkboard: every scene as an index card, in binder order. */
   showCorkboard(): void
+  /**
+   * F-54: what the second window shows, or null while it is closed. App-level,
+   * not a project's: it is a piece of the writer's desk, and shows whichever
+   * novel is in front. The window itself is `lib/companionWindow.ts`.
+   */
+  companion: CompanionView | null
+  /** Open the second window (or bring it forward), on `view` if given. */
+  openCompanion(view?: CompanionView): void
+  closeCompanion(): void
+  /**
+   * F-54: goes up when a document other than through typing has changed on
+   * disk — its card, its tags, its title — or another one is opened. The
+   * views read every document as they open; one in the second window stays
+   * open while the writer works, so it reads them again when this changes.
+   */
+  docsVersion: number
   /** F-12: the world map, full-window. A detour: Esc goes back. */
   showMap(): void
   /** The map has used the place it was told to come back to; drop it. */
@@ -986,7 +1014,7 @@ interface ProjectRuntime {
    * copy the same old record and the later write would erase the earlier
    * one's field; each waits for the one before it and re-reads the record.
    */
-  chains: Map<string, Promise<void>>
+  chains: Map<string, Promise<unknown>>
 }
 
 const runtimes = new Map<string, ProjectRuntime>()
@@ -1036,14 +1064,26 @@ function runtimeFor(path: string): ProjectRuntime {
 }
 
 /**
+ * The chain every write of one document takes its turn in. The second window
+ * (F-54) puts the corkboard beside the page, so a card is dragged while its
+ * scene is being typed: a save of the text and a save of the position each
+ * write the whole file, and out of turn the position's could put back the
+ * text from before. Nothing calls `api.writeDoc` on a document that already
+ * exists except inside its turn.
+ */
+const docKey = (id: string): string => `doc\0${id}`
+
+/**
  * Runs `run` after every earlier call for the same record has settled (its
  * failure is swallowed here so one bad write never blocks the next; the caller
  * still sees its own). Records are independent of each other.
  */
-function serializeRecord(path: string, key: string, run: () => Promise<void>): Promise<void> {
+function serializeRecord<T>(path: string, key: string, run: () => Promise<T>): Promise<T> {
   const chains = runtimeFor(path).chains
   const next = (chains.get(key) ?? Promise.resolve()).catch(() => undefined).then(run)
   chains.set(key, next)
+  // Waiting its turn is work not yet saved: quitting waits for it as well.
+  trackInFlight(next)
   const clear = (): void => {
     if (chains.get(key) === next) chains.delete(key)
   }
@@ -1218,6 +1258,24 @@ export const useWyrm = create<WyrmState>((set, get) => {
   }
 
   /**
+   * Writes `project.json` in its turn, as it is when that turn comes: two
+   * saves close together (a map moved in the second window, a scene renamed
+   * in the first) can neither overlap in the file nor land old over new.
+   */
+  function saveProjectAt(path: string): Promise<void> {
+    const dataNow = (): ProjectData | undefined => {
+      const now = get()
+      return (now.project?.path === path ? now.project : now.parked[path]?.project)?.data
+    }
+    const asked = dataNow()
+    return serializeRecord(path, 'project', async () => {
+      // Closed while it waited: what was asked for is still written.
+      const data = dataNow() ?? asked
+      if (data) await api.saveProject(path, data)
+    })
+  }
+
+  /**
    * Change a project's data, in the project at `path` whether or not it is
    * still in front: computed from that project's data as it is now, put
    * back in whichever slice holds it, and saved there. A map's writes all
@@ -1235,7 +1293,7 @@ export const useWyrm = create<WyrmState>((set, get) => {
     const next = { ...info, data }
     if (now.project?.path === path) set({ project: next })
     else set({ parked: { ...now.parked, [path]: { ...now.parked[path], project: next } } })
-    await api.saveProject(path, data)
+    await saveProjectAt(path)
     runtimeFor(path).commitDirty = true
   }
 
@@ -1357,7 +1415,7 @@ export const useWyrm = create<WyrmState>((set, get) => {
   async function persistProject(): Promise<void> {
     const { project } = get()
     if (!project) return
-    await api.saveProject(project.path, project.data)
+    await saveProjectAt(project.path)
     // The project that was saved, not whichever is in front once the save
     // resolves: a focus change across that await is exactly when the two
     // differ, and the checkpoint dirt belongs with the write.
@@ -1380,7 +1438,8 @@ export const useWyrm = create<WyrmState>((set, get) => {
 
   /**
    * Rewrites one document's metadata in the project at `path`, whether or not
-   * that project is still in front. The open document is the one exception
+   * that project is still in front — the one way it is done, in the document's
+   * turn (`docKey`), so it never carries text older than the page's last save. The open document is the one exception
    * to reading from disk — its in-memory copy is the fresh one, and the next
    * autosave writes that copy, so it must carry the change too — and it lives
    * in the flat fields while its project is focused but in the parked slice
@@ -1393,30 +1452,22 @@ export const useWyrm = create<WyrmState>((set, get) => {
     id: string,
     change: (meta: DocMeta) => DocMeta
   ): Promise<DocFile> {
-    const openDoc = (): DocFile | null => {
-      const now = get()
-      return (now.project?.path === path ? now : now.parked[path])?.activeDoc ?? null
-    }
-    const open = openDoc()
-    const doc = open?.meta.id === id ? open : await api.readDoc(path, id)
-    const updated: DocFile = { ...doc, meta: change(doc.meta) }
-    await api.writeDoc(path, updated)
-    if (openDoc()?.meta.id === id) {
-      const now = get()
-      if (now.project?.path === path) set({ activeDoc: { ...now.activeDoc!, meta: updated.meta } })
-      else if (now.parked[path])
-        set({
-          parked: {
-            ...now.parked,
-            [path]: {
-              ...now.parked[path],
-              activeDoc: { ...now.parked[path].activeDoc!, meta: updated.meta }
-            }
-          }
-        })
-    }
-    runtimeFor(path).commitDirty = true
-    return updated
+    return serializeRecord(path, docKey(id), async () => {
+      const slice = (): ProjectSlice | WyrmState | undefined => {
+        const now = get()
+        return now.project?.path === path ? now : now.parked[path]
+      }
+      const open = slice()?.activeDoc
+      const doc = open?.meta.id === id ? open : await api.readDoc(path, id)
+      const updated: DocFile = { ...doc, meta: change(doc.meta) }
+      await api.writeDoc(path, updated)
+      patchSliceAt(path, (now) =>
+        now.activeDoc?.meta.id === id ? { activeDoc: { ...now.activeDoc, meta: updated.meta } } : {}
+      )
+      runtimeFor(path).commitDirty = true
+      set({ docsVersion: get().docsVersion + 1 })
+      return updated
+    })
   }
 
   function setProject(project: ProjectInfo | null): void {
@@ -1466,7 +1517,9 @@ export const useWyrm = create<WyrmState>((set, get) => {
       if (scraps.status === 'fulfilled') set({ scraps: scraps.value })
     }
     if (!activeId) return
-    const doc = await api.readDoc(project.path, activeId).catch(() => null)
+    const doc = await serializeRecord(path, docKey(activeId), () =>
+      api.readDoc(path, activeId)
+    ).catch(() => null)
     if (doc) {
       set({ activeDoc: doc, wordCount: countWords(doc.body), saveState: 'saved' })
       editor?.commands.setContent(markdownToDoc(doc.body), { emitUpdate: false })
@@ -1677,6 +1730,8 @@ export const useWyrm = create<WyrmState>((set, get) => {
     quittingUi: false,
     addCardFor: null,
     mapPrintFor: null,
+    companion: null,
+    docsVersion: 0,
     recentProjects: [],
     entities: [],
     entityIndex: buildEntityIndex([]),
@@ -1991,10 +2046,20 @@ export const useWyrm = create<WyrmState>((set, get) => {
       })
       if (id === activeId) return
       await get().flushSave()
-      const doc = await api.readDoc(project.path, id)
-      // The Editor component recreates its TipTap instance when activeId
-      // changes (fresh per-document undo history) and loads the body itself.
-      set({ activeId: id, activeDoc: doc, saveState: 'saved', wordCount: countWords(doc.body) })
+      // In the document's turn, so a card's position still being written is
+      // in what is read, and nothing writes between the read and the page.
+      await serializeRecord(project.path, docKey(id), async () => {
+        const doc = await api.readDoc(project.path, id)
+        // The Editor component recreates its TipTap instance when activeId
+        // changes (fresh per-document undo history) and loads the body itself.
+        set({
+          activeId: id,
+          activeDoc: doc,
+          saveState: 'saved',
+          wordCount: countWords(doc.body),
+          docsVersion: get().docsVersion + 1
+        })
+      })
     },
 
     setEditor(editor) {
@@ -2041,10 +2106,25 @@ export const useWyrm = create<WyrmState>((set, get) => {
       }
       set({ saveState: 'saving' })
       const body = docToMarkdown(editor.getJSON())
-      const doc: DocFile = { ...activeDoc, body }
-      await api.writeDoc(project.path, doc)
-      markDirty()
-      set({ saveState: 'saved', activeDoc: doc })
+      const path = project.path
+      const id = activeDoc.meta.id
+      await serializeRecord(path, docKey(id), async () => {
+        // The rest of the document as it is when this turn comes: its card
+        // may have been moved or turned over in the second window meanwhile.
+        const now = get()
+        const open = (now.project?.path === path ? now : now.parked[path])?.activeDoc
+        await api.writeDoc(path, { ...(open?.meta.id === id ? open : activeDoc), body })
+        runtimeFor(path).commitDirty = true
+        patchSliceAt(path, (slice) =>
+          slice.activeDoc?.meta.id === id
+            ? {
+                activeDoc: { ...slice.activeDoc, body },
+                // Typed in while this was written: still to be saved.
+                saveState: slice.saveState === 'saving' ? 'saved' : slice.saveState
+              }
+            : {}
+        )
+      })
       await pad
     },
 
@@ -2087,12 +2167,15 @@ export const useWyrm = create<WyrmState>((set, get) => {
       const { project, activeId, editor } = get()
       if (!project || !activeId) return
       await get().flushSave()
-      const doc = await api.restoreDocToRef(project.path, activeId, ref, label)
+      const doc = await serializeRecord(project.path, docKey(activeId), () =>
+        api.restoreDocToRef(project.path, activeId, ref, label)
+      )
       set({
         activeDoc: doc,
         saveState: 'saved',
         wordCount: countWords(doc.body),
-        lastCommitAt: Date.now()
+        lastCommitAt: Date.now(),
+        docsVersion: get().docsVersion + 1
       })
       // Same doc id, so the editor isn't recreated — load the restored text
       // in place. It lands on the undo stack, so even the restore is ⌘Z-able.
@@ -2102,48 +2185,42 @@ export const useWyrm = create<WyrmState>((set, get) => {
     async updateDocMeta(patch) {
       const { project, activeDoc } = get()
       if (!project || !activeDoc) return
-      const meta = { ...activeDoc.meta }
-      // Omit the key entirely rather than writing `tags: undefined` —
-      // gray-matter's YAML dumper throws on an explicit undefined value.
-      if (patch.tags !== undefined) {
-        if (patch.tags.length) meta.tags = patch.tags
-        else delete meta.tags
-      }
-      if (patch.pins !== undefined) {
-        if (patch.pins.length) meta.pins = patch.pins
-        else delete meta.pins
-      }
-      const doc: DocFile = { ...activeDoc, meta }
-      await api.writeDoc(project.path, doc)
-      set({ activeDoc: doc })
-      markDirty()
+      await updateDocAt(project.path, activeDoc.meta.id, (current) => {
+        const meta = { ...current }
+        // Omit the key entirely rather than writing `tags: undefined` —
+        // gray-matter's YAML dumper throws on an explicit undefined value.
+        if (patch.tags !== undefined) {
+          if (patch.tags.length) meta.tags = patch.tags
+          else delete meta.tags
+        }
+        if (patch.pins !== undefined) {
+          if (patch.pins.length) meta.pins = patch.pins
+          else delete meta.pins
+        }
+        return meta
+      })
     },
 
     async setCardPosition(docId, x, y) {
-      const { project, activeId, activeDoc } = get()
+      const { project } = get()
       if (!project) return
-      const doc =
-        docId === activeId && activeDoc ? activeDoc : await api.readDoc(project.path, docId)
-      const updated: DocFile = { ...doc, meta: { ...doc.meta, boardX: x, boardY: y } }
-      await api.writeDoc(project.path, updated)
-      if (docId === activeId) set({ activeDoc: updated })
-      markDirty()
+      await updateDocAt(project.path, docId, (meta) => ({ ...meta, boardX: x, boardY: y }))
     },
 
     async tidyBoard() {
-      const { project, activeId } = get()
+      const { project } = get()
       if (!project) return
       const docs = await api.readAllDocs(project.path)
       for (const doc of docs) {
         if (doc.meta.boardX == null && doc.meta.boardY == null) continue
         // Deleted rather than set to undefined, the same care the rest of the
         // metadata writers take: an explicit undefined serializes as a key.
-        const meta = { ...doc.meta }
-        delete meta.boardX
-        delete meta.boardY
-        const updated: DocFile = { ...doc, meta }
-        await api.writeDoc(project.path, updated)
-        if (doc.meta.id === activeId) set({ activeDoc: updated })
+        await updateDocAt(project.path, doc.meta.id, (now) => {
+          const meta = { ...now }
+          delete meta.boardX
+          delete meta.boardY
+          return meta
+        })
       }
       // F-45: the bible entries' cards too. Membership stays — Tidy puts
       // cards back in their slots, it does not take them off — so only the
@@ -2201,30 +2278,22 @@ export const useWyrm = create<WyrmState>((set, get) => {
     },
 
     async setTimelineOrder(docId, order) {
-      const { project, activeId, activeDoc } = get()
+      const { project } = get()
       if (!project) return
-      const doc =
-        docId === activeId && activeDoc ? activeDoc : await api.readDoc(project.path, docId)
-      const updated: DocFile = { ...doc, meta: { ...doc.meta, timelineOrder: order } }
-      await api.writeDoc(project.path, updated)
-      if (docId === activeId) set({ activeDoc: updated })
-      markDirty()
+      await updateDocAt(project.path, docId, (meta) => ({ ...meta, timelineOrder: order }))
     },
 
     async setTimelineDate(docId, date) {
-      const { project, activeId, activeDoc } = get()
+      const { project } = get()
       if (!project) return
-      const doc =
-        docId === activeId && activeDoc ? activeDoc : await api.readDoc(project.path, docId)
-      const meta = { ...doc.meta }
-      // Same undefined-vs-omitted care as updateDocMeta: clearing the date
-      // must delete the key, never set it to an explicit undefined.
-      if (date.trim()) meta.timelineDate = date.trim()
-      else delete meta.timelineDate
-      const updated: DocFile = { ...doc, meta }
-      await api.writeDoc(project.path, updated)
-      if (docId === activeId) set({ activeDoc: updated })
-      markDirty()
+      await updateDocAt(project.path, docId, (now) => {
+        const meta = { ...now }
+        // Same undefined-vs-omitted care as updateDocMeta: clearing the date
+        // must delete the key, never set it to an explicit undefined.
+        if (date.trim()) meta.timelineDate = date.trim()
+        else delete meta.timelineDate
+        return meta
+      })
     },
 
     async setCardBack(path, docId, patch) {
@@ -2232,14 +2301,9 @@ export const useWyrm = create<WyrmState>((set, get) => {
     },
 
     async setTension(docId, tension) {
-      const { project, activeId, activeDoc } = get()
+      const { project } = get()
       if (!project) return
-      const doc =
-        docId === activeId && activeDoc ? activeDoc : await api.readDoc(project.path, docId)
-      const updated: DocFile = { ...doc, meta: { ...doc.meta, tension } }
-      await api.writeDoc(project.path, updated)
-      if (docId === activeId) set({ activeDoc: updated })
-      markDirty()
+      await updateDocAt(project.path, docId, (meta) => ({ ...meta, tension }))
     },
 
     async createVariant(name) {
@@ -2728,8 +2792,8 @@ export const useWyrm = create<WyrmState>((set, get) => {
     },
 
     async addDoc(parentId) {
-      const { project } = get()
-      if (!project) return
+      const path = get().project?.path
+      if (!path) return
       const now = new Date().toISOString()
       const meta = {
         id: newId(),
@@ -2738,7 +2802,12 @@ export const useWyrm = create<WyrmState>((set, get) => {
         created: now,
         modified: now
       }
-      await api.writeDoc(project.path, { meta, body: '' })
+      await api.writeDoc(path, { meta, body: '' })
+      // As it is now: the second window may have changed the project while
+      // the document was written, and putting back the one from before would
+      // undo that — or, with another novel in front, replace it.
+      const project = get().project
+      if (project?.path !== path) return
       const node: BinderNode = { id: meta.id, type: 'doc', title: meta.title }
       const parent = parentId ? findNode(project.data.binder, parentId) : null
       if (parent && parent.type === 'folder') {
@@ -2756,8 +2825,8 @@ export const useWyrm = create<WyrmState>((set, get) => {
     },
 
     async addSceneDoc(title) {
-      const { project } = get()
-      if (!project) return null
+      const path = get().project?.path
+      if (!path) return null
       const now = new Date().toISOString()
       const meta = {
         id: newId(),
@@ -2767,7 +2836,12 @@ export const useWyrm = create<WyrmState>((set, get) => {
         created: now,
         modified: now
       }
-      await api.writeDoc(project.path, { meta, body: '' })
+      await api.writeDoc(path, { meta, body: '' })
+      // As it is now: the second window may have changed the project while
+      // the document was written, and putting back the one from before would
+      // undo that — or, with another novel in front, replace it.
+      const project = get().project
+      if (project?.path !== path) return null
       const node: BinderNode = { id: meta.id, type: 'doc', title: meta.title }
       // Found by name, not by position: the writer can rename or trash any
       // root folder, so there may be no Manuscript at all. The first root
@@ -2811,7 +2885,7 @@ export const useWyrm = create<WyrmState>((set, get) => {
     },
 
     async finishRename(id, title) {
-      const { project, activeDoc } = get()
+      const { project } = get()
       set({ renamingId: null })
       if (!project) return
       const trimmed = title.trim()
@@ -2822,10 +2896,7 @@ export const useWyrm = create<WyrmState>((set, get) => {
       setProject({ ...project })
       await persistProject()
       if (node.type === 'doc') {
-        const doc = id === activeDoc?.meta.id ? activeDoc : await api.readDoc(project.path, id)
-        const renamed: DocFile = { ...doc, meta: { ...doc.meta, title: trimmed } }
-        await api.writeDoc(project.path, renamed)
-        if (id === activeDoc?.meta.id) set({ activeDoc: renamed })
+        await updateDocAt(project.path, id, (meta) => ({ ...meta, title: trimmed }))
       }
     },
 
@@ -2997,10 +3068,22 @@ export const useWyrm = create<WyrmState>((set, get) => {
     async saveEntity(entity) {
       const { project } = get()
       if (!project) return
+      const path = project.path
       const updated: Entity = { ...entity, modified: new Date().toISOString() }
-      await api.writeEntity(project.path, updated)
+      // Shown first, written after, in the entry's turn: every caller builds
+      // on the entry in the store, so a card dropped in the second window
+      // while its notes are being saved carries the new notes, not the ones
+      // from before (F-54). A write that fails puts the old entry back.
+      const before = get().entities.find((e) => e.id === updated.id)
       setEntities(get().entities.map((e) => (e.id === updated.id ? updated : e)))
-      markDirty()
+      try {
+        await serializeRecord(path, `entity\0${updated.id}`, () => api.writeEntity(path, updated))
+      } catch (err) {
+        if (before && get().project?.path === path)
+          setEntities(get().entities.map((e) => (e === updated ? before : e)))
+        throw err
+      }
+      runtimeFor(path).commitDirty = true
     },
 
     async deleteEntity(entity) {
@@ -3116,12 +3199,35 @@ export const useWyrm = create<WyrmState>((set, get) => {
       })
     },
 
+    openCompanion(view) {
+      if (!get().project) return
+      const { mainView, companion } = get()
+      // What to show: what was asked for, or what is up in this window (it
+      // moves over), or what the second window showed last.
+      const next =
+        view ??
+        (mainView.kind === 'corkboard' || mainView.kind === 'map' ? mainView.kind : null) ??
+        companion ??
+        lastCompanion
+      if (!openCompanionWindow(() => get().closeCompanion())) return
+      lastCompanion = next
+      set({ companion: next })
+    },
+
+    closeCompanion() {
+      if (get().companion == null) return
+      set({ companion: null })
+      closeCompanionWindow()
+    },
+
     showMap() {
       // A detour, like stats and tags: the map is looked at and come back
       // from, from the board or the page, and Esc should put the writer
       // back exactly where they were.
-      const { mainView, viewHistory } = get()
+      const { mainView, viewHistory, companion } = get()
       if (mainView.kind === 'map') return
+      // Already up in the second window: that one comes forward.
+      if (companion === 'map') return focusCompanionWindow()
       set({
         mainView: { kind: 'map' },
         viewHistory: [...viewHistory, mainView].slice(-VIEW_HISTORY_LIMIT)
@@ -3159,8 +3265,9 @@ export const useWyrm = create<WyrmState>((set, get) => {
 
     showMapSheet(id, from) {
       get().chooseMap(id)
-      const { mainView, viewHistory } = get()
+      const { mainView, viewHistory, companion } = get()
       if (mainView.kind === 'map') return
+      if (companion === 'map') return focusCompanionWindow()
       set({
         mainView: { kind: 'map' },
         viewHistory: [...viewHistory, from ?? mainView].slice(-VIEW_HISTORY_LIMIT)
@@ -3241,8 +3348,10 @@ export const useWyrm = create<WyrmState>((set, get) => {
       // it, onto the same card (`selectDoc`'s `returnTo`). Picking a scene in
       // the binder from there is still an arrival and clears that trail, so
       // Esc never drags a writer back to a board they have moved on from.
-      const { mainView } = get()
+      const { mainView, companion } = get()
       if (mainView.kind === 'corkboard') return
+      // Already up in the second window: that one comes forward.
+      if (companion === 'corkboard') return focusCompanionWindow()
       set({ mainView: { kind: 'corkboard' }, viewHistory: [] })
     },
 
@@ -3997,6 +4106,20 @@ window.addEventListener('online', () => {
   }
 })
 
+// The board and the map are each in one window at a time: two boards would
+// each hold cards the other has just moved. Whatever brings one up here while
+// it is in the second window (Esc going back, another novel coming forward on
+// its board) leaves this window on the page. A subscription, as below, since
+// many actions change the view.
+useWyrm.subscribe((now) => {
+  if (now.companion != null && now.mainView.kind === now.companion)
+    useWyrm.setState({ mainView: { kind: 'doc' } })
+})
+
+/** Whether a view is up, in either window. */
+const isUp = (state: WyrmState, view: 'corkboard' | 'map'): boolean =>
+  state.mainView.kind === view || state.companion === view
+
 // Add Card is a dialog on the board: leaving the board ends it. The state
 // lives in the store (so ⌥⌘N, the menu and the palette can open it), which
 // means nothing unmounts it — left set, it popped open again uninvited the
@@ -4006,13 +4129,11 @@ window.addEventListener('online', () => {
 // would close the dialog the moment ⌥⌘N opened it.
 useWyrm.subscribe((now, before) => {
   if (now.addCardFor == null) return
-  if (before.mainView.kind === 'corkboard' && now.mainView.kind !== 'corkboard')
-    useWyrm.setState({ addCardFor: null })
+  if (isUp(before, 'corkboard') && !isUp(now, 'corkboard')) useWyrm.setState({ addCardFor: null })
 })
 
 // Print on the map (F-52) ends with the map, for the same reasons.
 useWyrm.subscribe((now, before) => {
   if (now.mapPrintFor == null) return
-  if (before.mainView.kind === 'map' && now.mainView.kind !== 'map')
-    useWyrm.setState({ mapPrintFor: null })
+  if (isUp(before, 'map') && !isUp(now, 'map')) useWyrm.setState({ mapPrintFor: null })
 })

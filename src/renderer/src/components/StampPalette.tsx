@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { JSX, KeyboardEvent } from 'react'
+import { useOwnDocument } from '../lib/ownWindow'
 import type { MapStampKind } from '../../../shared/types'
 import { afterKeysUp } from '../lib/keys'
 import { MARK_NAME, STAMP_ART, STAMP_GROUPS } from '../lib/mapMarks'
@@ -82,6 +83,7 @@ export function StampPalette({
    *  the map to stamp (a choice), or nowhere (a press or focus elsewhere). */
   onClose: (focus: 'toggle' | 'map' | 'none') => void
 }): JSX.Element {
+  const document = useOwnDocument()
   const root = useRef<HTMLDivElement | null>(null)
   const groups: { name: string; kinds: (MapStampKind | 'pin')[] }[] = allowPin
     ? [{ name: 'Place', kinds: ['pin'] }, ...STAMP_GROUPS]

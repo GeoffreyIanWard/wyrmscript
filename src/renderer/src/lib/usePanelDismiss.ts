@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import type { FocusEvent, RefObject } from 'react'
+import { useOwnDocument } from './ownWindow'
 
 /**
  * A panel hung from the map's toolbar (Export…, Print…) closes as the stamp
@@ -15,6 +16,7 @@ export function usePanelDismiss(
   busy: boolean,
   onAway: () => void
 ): (e: FocusEvent<HTMLElement>) => void {
+  const document = useOwnDocument()
   useEffect(() => {
     const away = (e: PointerEvent): void => {
       const t = e.target as Element
@@ -23,7 +25,7 @@ export function usePanelDismiss(
     }
     document.addEventListener('pointerdown', away)
     return () => document.removeEventListener('pointerdown', away)
-  }, [root, toggle, onAway])
+  }, [document, root, toggle, onAway])
 
   return (e) => {
     const to = e.relatedTarget as Element | null

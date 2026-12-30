@@ -4,6 +4,7 @@ import type { Entity } from '../../../shared/types'
 import { api } from '../lib/api'
 import { ENTITY_LABELS, findBacklinks, type Backlink } from '../lib/entities'
 import { locationChain } from '../lib/locations'
+import { useInCompanion, useOpenDoc } from '../lib/ownWindow'
 import { useWyrm } from '../store'
 
 /**
@@ -12,14 +13,30 @@ import { useWyrm } from '../store'
  * (brief §12 — a side panel rather than navigating away).
  */
 export function EntityPanel(): JSX.Element | null {
-  const project = useWyrm((s) => s.project)
-  const entities = useWyrm((s) => s.entities)
   const panelEntityId = useWyrm((s) => s.panelEntityId)
   const openEntityPanel = useWyrm((s) => s.openEntityPanel)
-  const showEntity = useWyrm((s) => s.showEntity)
-  const selectDoc = useWyrm((s) => s.selectDoc)
+  return <EntityNotes entityId={panelEntityId} onClose={() => openEntityPanel(null)} />
+}
 
-  const entity = entities.find((e) => e.id === panelEntityId) ?? null
+/**
+ * One entry's notes, to read beside something else: the page, or a view in
+ * the second window (F-54). Open Entry always opens the editor in the main
+ * window, so there is only ever one draft of an entry.
+ */
+export function EntityNotes({
+  entityId,
+  onClose
+}: {
+  entityId: string | null
+  onClose: () => void
+}): JSX.Element | null {
+  const project = useWyrm((s) => s.project)
+  const entities = useWyrm((s) => s.entities)
+  const showEntity = useWyrm((s) => s.showEntity)
+  const selectDoc = useOpenDoc()
+  const inCompanion = useInCompanion()
+
+  const entity = entities.find((e) => e.id === entityId) ?? null
   const [backlinks, setBacklinks] = useState<Backlink[] | null>(null)
 
   useEffect(() => {
@@ -43,12 +60,7 @@ export function EntityPanel(): JSX.Element | null {
   return (
     <div className="entity-panel" data-help="entity-panel">
       <div className="panel-title">
-        <button
-          type="button"
-          aria-label="Close"
-          className="close-box"
-          onClick={() => openEntityPanel(null)}
-        />
+        <button type="button" aria-label="Close" className="close-box" onClick={onClose} />
         <span className="title-text">{ENTITY_LABELS[entity.type].toUpperCase()}</span>
       </div>
       <div className="panel-body">
@@ -128,7 +140,14 @@ export function EntityPanel(): JSX.Element | null {
         </div>
       </div>
       <div className="panel-footer">
-        <button type="button" className="btn small" onClick={() => showEntity(entity.id)}>
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => {
+            if (inCompanion) window.focus()
+            showEntity(entity.id)
+          }}
+        >
           Open Entry
         </button>
       </div>

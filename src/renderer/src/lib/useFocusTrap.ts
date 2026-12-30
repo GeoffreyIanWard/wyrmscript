@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
+import { useEmbedded, useOwnDocument } from './ownWindow'
 
 /**
  * Keyboard containment for a dialog (F-07): focus moves inside on open, Tab
@@ -36,6 +37,10 @@ function focusableIn(root: HTMLElement): HTMLElement[] {
 
 export function useFocusTrap<T extends HTMLElement>(onClose?: () => void): RefObject<T | null> {
   const ref = useRef<T | null>(null)
+  const document = useOwnDocument()
+  // Drawn as the second window's view (F-54), it is not over anything: there
+  // is nothing to keep focus out of, and nothing for Esc to close.
+  const embedded = useEmbedded()
   // Held in a ref so changing the handler identity never re-runs the trap
   // effect and steals focus back to the top of the dialog mid-interaction.
   // Written in its own effect rather than during render — a render-time ref
@@ -47,7 +52,7 @@ export function useFocusTrap<T extends HTMLElement>(onClose?: () => void): RefOb
 
   useEffect(() => {
     const root = ref.current
-    if (!root) return
+    if (!root || embedded) return
     const returnTo = document.activeElement as HTMLElement | null
 
     // Prefer a text field: dialogs that ask for typing should be typeable
@@ -98,7 +103,8 @@ export function useFocusTrap<T extends HTMLElement>(onClose?: () => void): RefOb
     // could dismiss (I-10). It fires only for the topmost trap, and only for
     // a key that no dialog has already consumed.
     const onDocumentKeyDown = (e: KeyboardEvent): void => {
-      if (stack[stack.length - 1] !== root) return
+      // The topmost in this window: a dialog in the other one is not over it.
+      if (stack.findLast((el) => el.ownerDocument === document) !== root) return
       // Focus inside means the root listener already ran; Tab doesn't stop
       // propagation there, so without this it would run twice per key.
       const active = document.activeElement
@@ -122,7 +128,7 @@ export function useFocusTrap<T extends HTMLElement>(onClose?: () => void): RefOb
       const loose = active === null || active === document.body || root.contains(active)
       if (returnTo && loose) returnTo.focus()
     }
-  }, [])
+  }, [document, embedded])
 
   return ref
 }

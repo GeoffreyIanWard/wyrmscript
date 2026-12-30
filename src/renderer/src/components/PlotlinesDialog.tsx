@@ -5,6 +5,7 @@ import { PLOTLINE_COLOURS, SCENE_TAG } from '../../../shared/types'
 import { api } from '../lib/api'
 import { useFocusTrap } from '../lib/useFocusTrap'
 import { plotlineNameProblem } from '../lib/plotlineName'
+import { useDocsVersion, useOpenDoc } from '../lib/ownWindow'
 import { useWyrm } from '../store'
 
 /**
@@ -129,7 +130,8 @@ export function PlotlinesDialog({ onClose }: { onClose: () => void }): JSX.Eleme
   const savePlotline = useWyrm((s) => s.savePlotline)
   const deletePlotline = useWyrm((s) => s.deletePlotline)
   const showDoc = useWyrm((s) => s.showDoc)
-  const selectDoc = useWyrm((s) => s.selectDoc)
+  const selectDoc = useOpenDoc()
+  const docsVersion = useDocsVersion()
 
   const [docs, setDocs] = useState<DocFile[] | null>(null)
   const [name, setName] = useState('')
@@ -145,7 +147,7 @@ export function PlotlinesDialog({ onClose }: { onClose: () => void }): JSX.Eleme
     return () => {
       live = false
     }
-  }, [project])
+  }, [project, docsVersion])
 
   const scenesFor = (plotline: Plotline): DocFile[] =>
     (docs ?? []).filter(
