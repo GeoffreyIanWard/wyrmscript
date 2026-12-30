@@ -1,5 +1,5 @@
 import { isClosedShape, MAP_SHAPE_KINDS, minShapePoints } from '../../../shared/types'
-import type { MapShape, MapShapeKind } from '../../../shared/types'
+import type { MapEdge, MapShape, MapShapeKind } from '../../../shared/types'
 import type { Point } from './worldMap'
 
 /**
@@ -32,6 +32,7 @@ export const CLOSE_RADIUS = 12
 /** What each kind is called, to the writer and to a screen reader. */
 export const KIND_NAME: Record<MapShapeKind, string> = {
   land: 'Land',
+  water: 'Water',
   area: 'Area',
   border: 'Border',
   river: 'River',
@@ -157,8 +158,13 @@ export function insertPoint(points: Point[], index: number, p: Point): Point[] {
 
 /** The points without the one at `index`, or null if that would leave too
  *  few for the shape to be a shape. */
-export function removePoint(points: Point[], index: number, kind: MapShapeKind): Point[] | null {
-  if (points.length - 1 < MIN_POINTS[kind]) return null
+export function removePoint(
+  points: Point[],
+  index: number,
+  kind: MapShapeKind,
+  edge?: MapEdge
+): Point[] | null {
+  if (points.length - 1 < minShapePoints(kind, edge)) return null
   return points.filter((_, i) => i !== index)
 }
 
@@ -190,16 +196,22 @@ export function corners(points: Point[]): Point[] {
 }
 
 /** What a shape is, for a screen reader: its kind and how many points. */
-export function describeShape(shape: Pick<MapShape, 'kind' | 'points'>): string {
+export function describeShape(shape: Pick<MapShape, 'kind' | 'points' | 'edge'>): string {
+  if (shape.edge?.way === 'all') return `${KIND_NAME[shape.kind]}, the whole map`
+  if (shape.edge)
+    return `${KIND_NAME[shape.kind]} running off the map, ${shape.points.length} points`
   return `${KIND_NAME[shape.kind]}, ${shape.points.length} points`
 }
 
 /**
  * The order shapes are drawn in, bottom to top: land first, so the sea and
- * the coast sit under everything; areas over land; borders over both.
+ * the coast sit under everything; areas over land; borders over both. Land
+ * and water are drawn together, one over another (`groundOf`), since a lake
+ * lies on land and an island in the lake.
  */
 export const DRAW_ORDER: MapShapeKind[] = [
   'land',
+  'water',
   'area',
   'river',
   'road',

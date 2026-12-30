@@ -1,8 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
-import { MAP_MARK_KINDS, MAP_SHAPE_KINDS, MARK_SIZES, markSizeOf } from '../../../shared/types'
+import {
+  MAP_MARK_KINDS,
+  MAP_SHAPE_KINDS,
+  MARK_SIZES,
+  markSizeOf,
+  minShapePoints
+} from '../../../shared/types'
 import type {
   DocFile,
+  MapEdge,
+  MapEdgeWay,
   MapSheet,
   ProjectData,
   MapMark,
@@ -23,6 +31,22 @@ import { MapTabs } from './MapTabs'
 import { sceneCount, scenesByPin, scenesOf, type SceneAtPlace } from '../lib/mapScenes'
 import { describeRoute, formatDistance, routeLength, scaleBar, validScale } from '../lib/mapScale'
 import { afterKeysUp } from '../lib/keys'
+import {
+  BEYOND,
+  coastFromLoop,
+  coastOf,
+  edgeAt,
+  groundOf,
+  type GroundShape,
+  moveCoastPoint,
+  onEdge,
+  otherWay,
+  outlineOf,
+  outTo,
+  smallerWay,
+  snapToEdge,
+  wayTo
+} from '../lib/mapEdge'
 import {
   closesOn,
   describeShape,
@@ -110,8 +134,10 @@ const toolName = (t: Tool): string =>
 const TOOL_HELP: Record<Tool, string> = {
   hand: 'Drag to move the map. Click anything drawn on it to change it.',
   measure: 'Click along a route to measure it. Return finishes it; Esc clears it.',
-  land: 'Click round a coast, point by point. Click the first point, or press Return, to close it.',
-  area: 'Click round the area, point by point. Click the first point, or press Return, to close it.',
+  land: 'Click round a coast. For land that runs off the map, click from one edge of it to another.',
+  water:
+    'Click round a lake. For water that runs off the map, click from one edge of it to another.',
+  area: 'Click round the area. To run it off the map, click from one edge of it to another.',
   border: 'Click along the border, point by point. Return finishes it.',
   river: 'Click along the river, point by point: it bends through them. Return finishes it.',
   road: 'Click along the road, point by point. Return finishes it.',
@@ -133,6 +159,7 @@ const SIZE_NAME = ['Small', 'Medium', 'Large', 'Extra large']
 /** The line while a shape is part-drawn: short, so it stays one line. */
 const DRAFT_HELP: Record<MapShapeKind, string> = {
   land: 'Click the first point, or Return, to close the coast.',
+  water: 'Click the first point, or Return, to close the shore.',
   area: 'Click the first point, or Return, to close the area.',
   border: 'Return finishes the border.',
   river: 'Return finishes the river.',
@@ -141,11 +168,29 @@ const DRAFT_HELP: Record<MapShapeKind, string> = {
   wall: 'Return finishes the wall.'
 }
 
+/** The line once an outline has reached the map's edge: which side is it? */
+const SIDE_HELP: Partial<Record<MapShapeKind, string>> = {
+  land: 'Click the side that is land.',
+  water: 'Click the side that is water.',
+  area: 'Click the side the area covers.'
+}
+
 /** A wall's corner tower, in map pixels. */
 const WALL_TOWER = 9
 
 /** The drawing tools, in the bar's order: outlines, then lines. */
-const TOOLS: Tool[] = ['hand', 'land', 'area', 'border', 'river', 'road', 'rail', 'wall', 'measure']
+const TOOLS: Tool[] = [
+  'hand',
+  'land',
+  'water',
+  'area',
+  'border',
+  'river',
+  'road',
+  'rail',
+  'wall',
+  'measure'
+]
 
 /** A name being written: for a shape or a mark already on the map, or for
  *  a free label not yet made (made only once it has words). */
@@ -328,6 +373,13 @@ function MapSheetView({
   const keepScroll = useRef<Point | null>(null)
   const growMap = (side: Side): void => {
     const next = grow(bounds, side)
+    // A coast being drawn from the edge of the map still starts from it.
+    const move = (pts: Point[]): Point[] => pts.map((p) => outTo(bounds, next, p))
+    if (isShapeKind(tool) && isClosed(tool)) {
+      setDraft(move)
+      setSiding((s) => s && { ...s, coast: move(s.coast) })
+      setHover(null)
+    }
     keepScroll.current = { x: (bounds.x - next.x) * zoom, y: (bounds.y - next.y) * zoom }
     void setMapBounds(next)
   }
@@ -569,6 +621,9 @@ function MapSheetView({
   // for the line to the next point. Not stored until it is finished.
   const [draft, setDraft] = useState<Point[]>([])
   const [hover, setHover] = useState<Point | null>(null)
+  // An outline drawn as far as the map's edge at both ends, waiting to be
+  // told which side of it is the land: the side shown until it is.
+  const [siding, setSiding] = useState<{ coast: Point[]; way: MapEdgeWay } | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   // What just happened, for the hint line until the next thing does.
   const [notice, setNotice] = useState<string | null>(null)
@@ -641,6 +696,7 @@ function MapSheetView({
     setNaming(null)
     setNotice(null)
     setDraft([])
+    setSiding(null)
     setHover(null)
     setProblem(null)
     setCursor(next === 'hand' ? null : roundPoint(clampTo(bounds, viewCentre())))
@@ -665,6 +721,17 @@ function MapSheetView({
   /** Make the shape being drawn, if it has enough points to be one. */
   const finishDraft = (points = draft): void => {
     if (!isShapeKind(tool)) return
+    if (siding) {
+      takeSide(siding.way)
+      return
+    }
+    // A loop drawn along the map's edge for part of its way runs off the map
+    // there, as one drawn from edge to edge does.
+    const coast = isClosed(tool) && points.length > 2 ? coastFromLoop(points, bounds) : null
+    if (coast) {
+      askSide(coast)
+      return
+    }
     if (points.length < MIN_POINTS[tool]) {
       // Said, not silently refused (the house rule for dead buttons).
       setProblem(
@@ -678,9 +745,63 @@ function MapSheetView({
     void createMapShape(tool, points)
   }
 
-  const addPoint = (p: Point): void => {
-    if (!isShapeKind(tool)) return
+  /** The coast is drawn; what is left to say is which side of it is land. */
+  const askSide = (coast: Point[]): void => {
+    setSiding({ coast, way: smallerWay(coast, bounds) })
+    setHover(null)
     setProblem(null)
+  }
+
+  const takeSide = (way: MapEdgeWay): void => {
+    if (!isShapeKind(tool) || !siding) return
+    setDraft([])
+    setSiding(null)
+    setHover(null)
+    setProblem(null)
+    void createMapShape(tool, siding.coast, edgeAt(bounds, way))
+  }
+
+  /** Every bit of the map as land, for a country with no coast on it. */
+  const allLand = (): void => {
+    if (mapShapes.some((s) => s.kind === 'land' && s.edge?.way === 'all')) {
+      setNotice('The whole map is land already.')
+      return
+    }
+    const edge = edgeAt(bounds, 'all')
+    void createMapShape('land', outlineOf({ points: [], edge }, bounds), edge).then(
+      (made) => made && setNotice('The whole map is land. Water draws lakes and seas in it.')
+    )
+  }
+
+  /** Where the pointer or the cursor is, for the line to the next point —
+   *  or, once the coast is drawn, for the side it is on. */
+  const pointAt = (p: Point): void => {
+    if (siding) setSiding({ ...siding, way: wayTo(siding.coast, bounds, p) })
+    else setHover(isShapeKind(tool) && isClosed(tool) ? snapToEdge(bounds, p, zoom) : p)
+  }
+
+  const lastPoint = useRef<{ at: Point; time: number } | null>(null)
+
+  /** A point put down, by a click at `when` or by the keyboard. */
+  const addPoint = (to: Point, when?: number): void => {
+    if (!isShapeKind(tool)) return
+    // The second click of a double-click is the same click: it would
+    // otherwise choose a side of the coast the first one finished.
+    const before = lastPoint.current
+    lastPoint.current = when == null ? null : { at: to, time: when }
+    if (
+      when != null &&
+      before &&
+      when - before.time < DOUBLE_CLICK &&
+      Math.hypot(to.x - before.at.x, to.y - before.at.y) * zoom < DRAG_THRESHOLD
+    )
+      return
+    setProblem(null)
+    if (siding) {
+      takeSide(wayTo(siding.coast, bounds, to))
+      return
+    }
+    const p = isClosed(tool) ? snapToEdge(bounds, to, zoom) : to
     if (isClosed(tool) && closesOn(draft, p, zoom)) {
       finishDraft()
       return
@@ -695,6 +816,40 @@ function MapSheetView({
     // a curve through a repeated point curls back on itself.
     const last = draft[draft.length - 1]
     if (last && last.x === p.x && last.y === p.y) return
+    if (isClosed(tool) && last && onEdge(bounds, p)) {
+      const first = draft[0]
+      if (onEdge(bounds, first)) {
+        // Back along the edge it started from is only a better start.
+        const alongIt =
+          draft.length === 1 &&
+          (p.x === first.x || p.y === first.y) &&
+          onEdge(bounds, { x: (p.x + first.x) / 2, y: (p.y + first.y) / 2 })
+        if (alongIt) {
+          setDraft([p])
+          setHover(p)
+        } else {
+          // From edge to edge: the coast is drawn.
+          setDraft([...draft, p])
+          askSide([...draft, p])
+        }
+        return
+      }
+      if (onEdge(bounds, last)) {
+        // Off the map and back on it. Another point along the edge only says
+        // again where it comes back.
+        if (draft.length > 1 && onEdge(bounds, draft[draft.length - 2])) {
+          setDraft([...draft.slice(0, -1), p])
+          setHover(p)
+          return
+        }
+        if (draft.some((q, i) => i > 0 && onEdge(bounds, q) && onEdge(bounds, draft[i - 1]))) {
+          setProblem(
+            `One outline can run off the map only once. Close this one, and draw the rest as another.`
+          )
+          return
+        }
+      }
+    }
     setDraft((d) => [...d, p])
     // The line to the next point starts from this one, not from wherever
     // the pointer last was.
@@ -723,8 +878,20 @@ function MapSheetView({
   // The shape with keyboard focus, if any.
   const [keyFocus, setKeyFocus] = useState<string | null>(null)
   // Points held here while a corner is dragged or nudged, as pins are.
-  const [localShape, setLocalShape] = useState<Record<string, Point[]>>({})
-  const pointsOf = (shape: MapShape): Point[] => localShape[shape.id] ?? shape.points
+  const [localShape, setLocalShape] = useState<Record<string, { points: Point[]; edge?: MapEdge }>>(
+    {}
+  )
+  const asHeld = (shape: MapShape): MapShape => ({ ...shape, ...localShape[shape.id] })
+  /** The points the writer drew, where they are on the map now. */
+  const pointsOf = (shape: MapShape): Point[] => coastOf(asHeld(shape), bounds)
+  /** All of a shape that is on the map, round its edge where it runs off. */
+  const wholeOf = (shape: MapShape, beyond = 0): Point[] => outlineOf(asHeld(shape), bounds, beyond)
+  /** Whether its points are all of its outline, the last joined to the first. */
+  const isLoop = (shape: MapShape): boolean => isClosed(shape.kind) && !shape.edge
+  const shiftPoint = (shape: MapShape, index: number, p: Point): Point[] =>
+    shape.edge
+      ? moveCoastPoint(pointsOf(shape), index, p, bounds)
+      : movePoint(pointsOf(shape), index, p)
   const selectedShape = mapShapes.find((s) => s.id === selected) ?? null
 
   const shapeWrites = useRef(
@@ -742,12 +909,23 @@ function MapSheetView({
 
   /** New points for a shape — written at once, or once the keys stop.
    *  Addressed to the project it was changed in, captured now. */
-  const reshape = (shape: MapShape, points: Point[], settle = 0): void => {
+  const reshape = (
+    shape: MapShape,
+    drawn: Point[],
+    settle = 0,
+    way: MapEdgeWay | undefined = asHeld(shape).edge?.way
+  ): void => {
     const path = projectPath
-    setLocalShape((l) => ({ ...l, [shape.id]: points }))
+    // A coast that runs off the map is kept against the extent it is changed
+    // on, with its ends at the edge.
+    const edge = way && edgeAt(bounds, way)
+    const points = edge ? coastOf({ points: drawn, edge }, bounds) : drawn
+    setLocalShape((l) => ({ ...l, [shape.id]: edge ? { points, edge } : { points } }))
     const write = (): void => {
       shapeWrites.current.delete(shape.id)
-      if (path) void updateMapShapeAt(path, shape.id, points)
+      if (!path) return
+      if (edge) void updateMapShapeAt(path, shape.id, points, edge)
+      else void updateMapShapeAt(path, shape.id, points)
     }
     clearTimeout(shapeWrites.current.get(shape.id)?.timer)
     if (settle === 0) write()
@@ -777,15 +955,19 @@ function MapSheetView({
     const move = (ev: PointerEvent): void => {
       if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < DRAG_THRESHOLD) return
       moved = true
-      latest = movePoint(
-        pointsOf(shape),
+      latest = shiftPoint(
+        shape,
         index,
         clampTo(bounds, {
           x: origin.x + (ev.clientX - start.x) / zoom,
           y: origin.y + (ev.clientY - start.y) / zoom
         })
       )
-      setLocalShape((l) => ({ ...l, [shape.id]: latest }))
+      const way = asHeld(shape).edge?.way
+      setLocalShape((l) => ({
+        ...l,
+        [shape.id]: way ? { points: latest, edge: edgeAt(bounds, way) } : { points: latest }
+      }))
     }
     const up = (): void => {
       stop.current?.()
@@ -823,8 +1005,8 @@ function MapSheetView({
       const at = pointsOf(shape)[index]
       reshape(
         shape,
-        movePoint(
-          pointsOf(shape),
+        shiftPoint(
+          shape,
           index,
           clampTo(bounds, { x: at.x + dir.x * step, y: at.y + dir.y * step })
         ),
@@ -835,10 +1017,10 @@ function MapSheetView({
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault()
       e.stopPropagation()
-      const fewer = removePoint(pointsOf(shape), index, shape.kind)
+      const fewer = removePoint(pointsOf(shape), index, shape.kind, shape.edge)
       if (!fewer) {
         setProblem(
-          `${KIND_NAME[shape.kind]} needs at least ${MIN_POINTS[shape.kind]} points. Delete the whole shape instead.`
+          `${KIND_NAME[shape.kind]} needs at least ${minShapePoints(shape.kind, shape.edge)} points. Delete the whole shape instead.`
         )
         return
       }
@@ -953,7 +1135,7 @@ function MapSheetView({
       openNaming({
         what: 'shape',
         id: shape.id,
-        at: labelAnchor({ kind: shape.kind, points: pointsOf(shape) }),
+        at: labelAnchor({ kind: shape.kind, points: wholeOf(shape) }),
         value: shape.name ?? ''
       })
     } else {
@@ -1157,9 +1339,20 @@ function MapSheetView({
       return
     }
     // On the map itself, not its scroll bars: grabbing a bar must only scroll.
-    if (!(e.target as Element).closest?.('.map-sizer')) return
     const el = scrollEl.current
     if (!el) return
+    if (!(e.target as Element).closest?.('.map-sizer')) {
+      // An outline can be clicked off the edge of the map, on the desk round
+      // it: that is a point on the edge.
+      const box = el.getBoundingClientRect()
+      const onDesk =
+        isShapeKind(tool) &&
+        isClosed(tool) &&
+        e.target === el &&
+        e.clientX - box.left < el.clientLeft + el.clientWidth &&
+        e.clientY - box.top < el.clientTop + el.clientHeight
+      if (!onDesk) return
+    }
     stop.current?.()
     const start = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop }
     const at = mapPoint(e)
@@ -1216,7 +1409,7 @@ function MapSheetView({
         setProblem(null)
       } else if (isMarkKind(tool)) putMark(at, ev.timeStamp)
       else if (tool === 'measure') addRoutePoint(at)
-      else addPoint(at)
+      else addPoint(at, ev.timeStamp)
     }
     const cancel = (): void => {
       stop.current?.()
@@ -1243,7 +1436,7 @@ function MapSheetView({
   // is never left over from before.
   const onMapMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
     if (!isShapeKind(tool) && tool !== 'measure') return
-    setHover(mapPoint(e))
+    pointAt(mapPoint(e))
   }
 
   /* ---------- places ---------- */
@@ -1357,6 +1550,7 @@ function MapSheetView({
       setProblem(null)
       if (draft.length > 0) {
         setDraft([])
+        setSiding(null)
         setHover(null)
         return
       }
@@ -1383,7 +1577,11 @@ function MapSheetView({
     }
     if (e.key === 'Backspace') {
       e.preventDefault()
-      const fewer = draft.slice(0, -1)
+      // Back from choosing a side to drawing: a loop only opens again, where a
+      // coast gives back the point that reached the edge.
+      const loop = siding && !onEdge(bounds, draft[0])
+      setSiding(null)
+      const fewer = loop ? draft : draft.slice(0, -1)
       setDraft(fewer)
       if (fewer.length === 0) setHover(null)
       setProblem(null)
@@ -1410,7 +1608,7 @@ function MapSheetView({
         // The line to the next point follows the keyboard's cursor, as it
         // follows the pointer — drafting a shape or measuring a route.
         if (draft.length > 0 || (tool === 'measure' && route.length > 0 && !routeDone))
-          setHover(next)
+          pointAt(next)
         keepInView(next)
         return
       }
@@ -1437,6 +1635,12 @@ function MapSheetView({
     if (tool === 'measure' && route.length > 1) {
       setRouteDone(true)
       setHover(null)
+      return
+    }
+    // A double-click finishes what is being drawn, as it does a route; a side
+    // of a coast is still to be chosen.
+    if (isShapeKind(tool) && draft.length >= MIN_POINTS[tool] && !siding) {
+      finishDraft()
       return
     }
     if (tool !== 'hand') return
@@ -1468,6 +1672,18 @@ function MapSheetView({
       return naming.what === 'new-label'
         ? 'Type the label. Return keeps it; Esc drops it.'
         : 'Type the name. Return keeps it; Esc leaves it as it was.'
+    if (siding && isShapeKind(tool))
+      return `${SIDE_HELP[tool]} Return: the side shown. Backspace: back to drawing. Esc: drop it.`
+    if (isShapeKind(tool) && isClosed(tool) && draft.length > 0 && onEdge(bounds, draft[0]))
+      return `Click on to another edge of the map${draft.length > 2 ? ', or close it at the first point' : ''}. Backspace: undo a point. Esc: drop it.`
+    if (
+      isShapeKind(tool) &&
+      isClosed(tool) &&
+      draft.length > 0 &&
+      !draft.some((p, i) => i > 0 && onEdge(bounds, p) && onEdge(bounds, draft[i - 1])) &&
+      onEdge(bounds, draft[draft.length - 1])
+    )
+      return 'Click where it comes back onto the map, on the edge. Backspace: undo a point. Esc: drop it.'
     if (draft.length > 0 && isShapeKind(tool))
       return `${DRAFT_HELP[tool]} Backspace: undo a point. Esc: drop it.`
     const told = placedOnly ? placed : measured
@@ -1477,6 +1693,10 @@ function MapSheetView({
         ? describeRoute(told, scale)
         : `${Math.round(told).toLocaleString('en')} map pixels. Set the scale to see miles and days.`
     }
+    if (tool === 'hand' && selectedShape?.edge?.way === 'all')
+      return 'The whole map. Return names it; Delete removes it.'
+    if (tool === 'hand' && selectedShape?.edge)
+      return 'Drag a corner to move it; the ends slide along the edge. Return names it; Delete removes it.'
     if (tool === 'hand' && selectedShape)
       return 'Drag a corner to move it; click a dot to add one. Return names it; Delete removes it.'
     if (tool === 'hand' && selectedMark)
@@ -1492,12 +1712,22 @@ function MapSheetView({
     const how = 'Option and the arrows move the cursor;'
     if (tool === 'measure')
       return `World map. Measuring: ${how} Space puts a point of the route down; Return finishes it; Esc clears it.`
+    if (siding && isShapeKind(tool))
+      return `World map. ${SIDE_HELP[tool]} ${how} Space chooses the side it is on; Return keeps the side shown.`
     if (isShapeKind(tool))
       return `World map. Drawing ${KIND_NAME[tool].toLowerCase()}: ${how} Space puts a point down; ${isClosed(tool) ? 'Return closes the shape.' : `Return finishes the ${KIND_NAME[tool].toLowerCase()}.`}`
     return tool === 'label'
       ? `World map. Labelling: ${how} Space starts a label there.`
       : `World map. Stamping ${MARK_NAME[tool].toLowerCase()}: ${how} Space puts one down.`
   }
+
+  // What lies on what, worked out over every shape's outline: only when a
+  // shape or the map itself changes, not on every move of the pointer.
+  const { x, y, width, height } = bounds
+  const ground = useMemo(
+    () => groundOf(mapShapes, { x, y, width, height }),
+    [mapShapes, x, y, width, height]
+  )
 
   if (!project) return <div className="terminal" />
 
@@ -1507,6 +1737,17 @@ function MapSheetView({
   const gridY = ((-bounds.y % 100) + 100) % 100
   // The shape being drawn, out to the pointer, open until it is finished.
   const drafted = hover ? [...draft, hover] : draft
+  // Where a loop runs along the map's edge there is no coast to draw.
+  const offAt =
+    isShapeKind(tool) && isClosed(tool) && draft.length > 0 && !onEdge(bounds, draft[0])
+      ? drafted.findIndex((p, i) => i > 0 && onEdge(bounds, p) && onEdge(bounds, drafted[i - 1]))
+      : -1
+  const draftLine = (): string => {
+    if (!isShapeKind(tool)) return ''
+    if (isSmooth(tool)) return smoothPath(drafted, bounds)
+    if (offAt < 0) return shapePath(drafted, false, bounds)
+    return `${shapePath(drafted.slice(0, offAt), false, bounds)} ${shapePath(drafted.slice(offAt), false, bounds)}`
+  }
   // The route, out to the pointer until it is finished.
   const routed = !routeDone && hover && route.length > 0 ? [...route, hover] : route
   const scale = validScale(sheet.scale) ? sheet.scale : undefined
@@ -1784,6 +2025,36 @@ function MapSheetView({
             {scale ? 'Scale…' : 'Set Scale…'}
           </button>
         )}
+        {tool === 'land' && draft.length === 0 && (
+          <button
+            type="button"
+            className="btn small map-scale-button"
+            data-help="map-all-land"
+            onClick={(e) => {
+              allLand()
+              if (e.detail > 0) scrollEl.current?.focus({ preventScroll: true })
+            }}
+          >
+            All Land
+          </button>
+        )}
+        {tool === 'hand' && selectedShape?.edge && selectedShape.edge.way !== 'all' && (
+          <button
+            type="button"
+            className="btn small map-scale-button"
+            data-help="map-other-side"
+            onClick={() =>
+              reshape(
+                selectedShape,
+                pointsOf(selectedShape),
+                0,
+                otherWay(asHeld(selectedShape).edge!.way)
+              )
+            }
+          >
+            Other Side
+          </button>
+        )}
         {scaleOpen && (
           <MapScalePanel
             scale={scale}
@@ -1959,6 +2230,7 @@ function MapSheetView({
             if (focusedByKeyboard(e.currentTarget)) setPointerDrawing(false)
           }}
           data-tool={tool}
+          data-outline={isShapeKind(tool) && isClosed(tool) ? '' : undefined}
           // A place you can be in from the keyboard: Tab here, and the arrow
           // keys move the view (Shift further), as dragging does.
           tabIndex={0}
@@ -1983,6 +2255,12 @@ function MapSheetView({
               <svg className="map-art" width={bounds.width} height={bounds.height}>
                 <defs>
                   <pattern id="map-sea" width={6} height={6} patternUnits="userSpaceOnUse">
+                    <rect className="map-sea-dot" x={0} y={0} width={1} height={1} />
+                    <rect className="map-sea-dot" x={3} y={3} width={1} height={1} />
+                  </pattern>
+                  {/* The same dots on paper, for water with land under it. */}
+                  <pattern id="map-water" width={6} height={6} patternUnits="userSpaceOnUse">
+                    <rect className="map-water-paper" width={6} height={6} />
                     <rect className="map-sea-dot" x={0} y={0} width={1} height={1} />
                     <rect className="map-sea-dot" x={3} y={3} width={1} height={1} />
                   </pattern>
@@ -2020,30 +2298,45 @@ function MapSheetView({
                   fill="url(#map-graticule)"
                   aria-hidden="true"
                 />
-                {DRAW_ORDER.flatMap((kind) => {
-                  const ofKind = mapShapes.filter((shape) => shape.kind === kind)
+                {DRAW_ORDER.flatMap((layer) => {
+                  // Water is drawn with the land, one over another.
+                  if (layer === 'water') return []
+                  const ofLayer: GroundShape[] =
+                    layer === 'land'
+                      ? ground
+                      : mapShapes.filter((s) => s.kind === layer).map((shape) => ({ shape }))
                   // Every road's casing first, then every road's paper: cased
                   // one road at a time, a road meeting another drew an ink
                   // line across it, and every junction looked closed.
                   const casings =
-                    kind === 'road' && ofKind.length > 0 ? (
+                    layer === 'road' && ofLayer.length > 0 ? (
                       <g key="road-casings" className="map-road-casings" aria-hidden="true">
-                        {ofKind.map((shape) => (
+                        {ofLayer.map(({ shape }) => (
                           <path
                             key={shape.id}
                             className={`map-road-casing${selected === shape.id ? ' selected' : ''}${keyFocus === shape.id ? ' focused' : ''}`}
                             data-casing={shape.id}
-                            d={pathFor(kind, pointsOf(shape), bounds)}
+                            d={pathFor('road', pointsOf(shape), bounds)}
                           />
                         ))}
                       </g>
                     ) : null
-                  const groups = ofKind.map((shape, n) => {
-                    const d = pathFor(kind, pointsOf(shape), bounds)
+                  const groups = ofLayer.map(({ shape, within }) => {
+                    const kind = shape.kind
+                    const ofKind = ofLayer.filter((o) => o.shape.kind === kind)
+                    const n = ofKind.findIndex((o) => o.shape === shape)
+                    // Past the map's edge, which cuts it off there: no coast
+                    // is drawn along the edge of land that runs off the map.
+                    const d = pathFor(kind, wholeOf(shape, BEYOND), bounds)
                     const isSelected = selected === shape.id
+                    // Water lying partly off the land is drawn only on it, so
+                    // a bay opens onto the sea — but whole while it is chosen,
+                    // or part of what is being changed could not be seen.
+                    const masked = within && !isSelected
                     return (
                       <g
                         key={shape.id}
+                        mask={masked ? `url(#map-land-${shape.id})` : undefined}
                         className={`map-shape ${kind}${isSelected ? ' selected' : ''}`}
                         data-shape={shape.id}
                       >
@@ -2051,6 +2344,24 @@ function MapSheetView({
                               the land, whose fill hides the inner half. */}
                         {kind === 'land' && (
                           <path className="map-ripple" d={d} aria-hidden="true" />
+                        )}
+                        {masked && (
+                          <mask
+                            id={`map-land-${shape.id}`}
+                            maskUnits="userSpaceOnUse"
+                            x={0}
+                            y={0}
+                            width={bounds.width}
+                            height={bounds.height}
+                          >
+                            {within.map((l) => (
+                              <path
+                                key={l.id}
+                                className="map-land-mask"
+                                d={pathFor('land', wholeOf(l, BEYOND), bounds)}
+                              />
+                            ))}
+                          </mask>
                         )}
                         <path
                           className="map-shape-body"
@@ -2064,7 +2375,7 @@ function MapSheetView({
                           // same thing to a screen reader.
                           aria-label={
                             tool === 'hand'
-                              ? `${describeShape({ kind, points: pointsOf(shape) })}${shape.name ? `, “${shape.name}”` : ''}, ${n + 1} of ${ofKind.length}. ${isSelected ? 'Selected: its points follow. Return names it' : 'Return selects it'}; Delete removes it.`
+                              ? `${describeShape({ ...asHeld(shape), points: pointsOf(shape) })}${shape.name ? `, “${shape.name}”` : ''}, ${n + 1} of ${ofKind.length}. ${isSelected ? 'Selected: its points follow. Return names it' : 'Return selects it'}; Delete removes it.`
                               : undefined
                           }
                           // Known here, not by CSS, because a road's casing is
@@ -2085,6 +2396,21 @@ function MapSheetView({
                             }
                           }}
                         />
+                        {/* The grid runs on over water, and its hachures stand
+                            off the shore into it: a coast's, kept inside. */}
+                        {kind === 'water' && (
+                          <g className="map-water-art" aria-hidden="true">
+                            <path d={d} fill="url(#map-graticule)" />
+                            <clipPath id={`map-shore-${shape.id}`}>
+                              <path d={d} />
+                            </clipPath>
+                            <path
+                              className="map-ripple"
+                              d={d}
+                              clipPath={`url(#map-shore-${shape.id})`}
+                            />
+                          </g>
+                        )}
                         {/* What the hand grabs: the outline widened to the
                               same size on screen at every zoom, so a border
                               is not a 1px hairline to hit at 50%. */}
@@ -2164,14 +2490,23 @@ function MapSheetView({
                     ))}
                   </g>
                 )}
-                {draft.length > 0 && isShapeKind(tool) && (
+                {draft.length > 0 && isShapeKind(tool) && !siding && (
+                  <path className={`map-draft ${tool}`} d={draftLine()} aria-hidden="true" />
+                )}
+                {/* The coast is drawn: the side under the pointer, as it
+                    would be if it were chosen. */}
+                {siding && (
                   <path
-                    className={`map-draft ${tool}`}
-                    d={
-                      isSmooth(tool)
-                        ? smoothPath(drafted, bounds)
-                        : shapePath(drafted, false, bounds)
-                    }
+                    className={`map-draft side ${tool}`}
+                    d={shapePath(
+                      outlineOf(
+                        { points: siding.coast, edge: edgeAt(bounds, siding.way) },
+                        bounds,
+                        BEYOND
+                      ),
+                      true,
+                      bounds
+                    )}
                     aria-hidden="true"
                   />
                 )}
@@ -2181,7 +2516,15 @@ function MapSheetView({
                 the same size to grab at every zoom: the first point of a
                 shape being drawn (click it to close), and the corners and
                 edge middles of the selected shape. */}
-            {draft.length > 0 && isShapeKind(tool) && (
+            {/* On the map's edge, the next point says so before it is put down. */}
+            {hover && !siding && isShapeKind(tool) && isClosed(tool) && onEdge(bounds, hover) && (
+              <span
+                className="map-handle edge"
+                style={{ left: (hover.x - bounds.x) * zoom, top: (hover.y - bounds.y) * zoom }}
+                aria-hidden="true"
+              />
+            )}
+            {draft.length > 0 && isShapeKind(tool) && !siding && (
               <span
                 className={`map-handle first${(isClosed(tool) || ringsClosed(tool)) && draft.length >= 3 ? ' closes' : ''}`}
                 style={{
@@ -2194,9 +2537,10 @@ function MapSheetView({
             {/* Middles before corners, so a corner wins where they meet. */}
             {selectedShape &&
               tool === 'hand' &&
+              selectedShape.edge?.way !== 'all' &&
               midpoints(
                 pointsOf(selectedShape),
-                isClosed(selectedShape.kind),
+                isLoop(selectedShape),
                 isSmooth(selectedShape.kind)
               )
                 .filter((m) => edgeLongEnough(pointsOf(selectedShape), m.index, zoom))
@@ -2215,6 +2559,7 @@ function MapSheetView({
                 ))}
             {selectedShape &&
               tool === 'hand' &&
+              selectedShape.edge?.way !== 'all' &&
               pointsOf(selectedShape).map((p, i) => (
                 <button
                   key={`c${i}`}
@@ -2231,7 +2576,7 @@ function MapSheetView({
                 inert: a click on a name is a click on what it names. */}
             {mapShapes.map((shape) => {
               if (!shape.name || (naming?.what === 'shape' && naming.id === shape.id)) return null
-              const at = labelAnchor({ kind: shape.kind, points: pointsOf(shape) })
+              const at = labelAnchor({ kind: shape.kind, points: wholeOf(shape) })
               return (
                 <span
                   key={`n${shape.id}`}

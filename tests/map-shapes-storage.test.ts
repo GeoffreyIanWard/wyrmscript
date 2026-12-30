@@ -243,3 +243,43 @@ describe('deleteMapShape', () => {
     await expect(deleteMapShape(project, shape.id)).resolves.toBeUndefined()
   })
 })
+
+describe('an outline that runs off the map', () => {
+  const edge = { x: 0, y: 0, width: 2400, height: 1600, way: 'clockwise' as const }
+  const coast = [
+    { x: 900, y: 0 },
+    { x: 800, y: 1600 }
+  ]
+
+  it('round-trips the edge, and is a shape with only two points', async () => {
+    const project = await makeProject()
+    const shape = makeShape('water', { points: coast, edge })
+    await writeMapShape(project, shape)
+    const [read] = await listMapShapes(project)
+    expect(read).toMatchObject({ kind: 'water', points: coast, edge })
+  })
+
+  it('writes no edge for a shape that stays on the map', async () => {
+    const project = await makeProject()
+    const shape = makeShape('land')
+    await writeMapShape(project, shape)
+    const raw = await fsp.readFile(join(project, 'map-shapes', `${shape.id}.md`), 'utf8')
+    expect('edge' in matter(raw).data).toBe(false)
+    expect('edge' in (await listMapShapes(project))[0]).toBe(false)
+  })
+
+  it.each([
+    ['a way it does not know', { ...edge, way: 'sideways' }],
+    ['a missing number', { x: 0, y: 0, width: 2400, way: 'clockwise' }],
+    ['no size', { ...edge, height: 0 }],
+    ['a word', 'clockwise']
+  ])('ignores an edge with %s: two points are then not a land', async (_what, bad) => {
+    const project = await makeProject()
+    const file = (points: unknown): string =>
+      matter.stringify('', { id: 'bad', kind: 'land', points, edge: bad })
+    await writeRaw(project, 'bad.md', file(coast))
+    expect(await listMapShapes(project)).toEqual([])
+    await writeRaw(project, 'bad.md', file([...coast, { x: 5, y: 5 }]))
+    expect((await listMapShapes(project))[0].edge).toBeUndefined()
+  })
+})

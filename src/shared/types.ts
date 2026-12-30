@@ -386,31 +386,61 @@ export interface MapPin {
 }
 
 /**
- * F-12: a shape drawn on the world map — a land mass's coast, a shaded area,
- * or a border. Points in map pixels, in drawing order, rounded to whole
- * pixels. `land` and `area` are closed outlines (the last point joins the
- * first); `border`, `river`, `road` and `rail` are open lines.
+ * F-12: a shape drawn on the world map — a land mass's coast, a lake, a
+ * shaded area, or a border. Points in map pixels, in drawing order, rounded
+ * to whole pixels. `land`, `water` and `area` are closed outlines (the last
+ * point joins the first); `border`, `river`, `road` and `rail` are open lines.
  *
  * One record per shape, like `MapPin` and `BoardString`: stored as
  * `map-shapes/<id>.md` (not `map/`, which holds the pins), so two devices drawing different coasts merge cleanly, and
  * an edit to one shape is a conflict about that shape alone.
  */
-export const MAP_SHAPE_KINDS = ['land', 'area', 'border', 'river', 'road', 'rail', 'wall'] as const
+export const MAP_SHAPE_KINDS = [
+  'land',
+  'water',
+  'area',
+  'border',
+  'river',
+  'road',
+  'rail',
+  'wall'
+] as const
 export type MapShapeKind = (typeof MAP_SHAPE_KINDS)[number]
 
-/** Whether the last point joins the first: land and areas are outlines,
- *  everything else a line. */
-export const isClosedShape = (kind: MapShapeKind): boolean => kind === 'land' || kind === 'area'
+/** Whether the last point joins the first: land, water and areas are
+ *  outlines, everything else a line. */
+export const isClosedShape = (kind: MapShapeKind): boolean =>
+  kind === 'land' || kind === 'water' || kind === 'area'
 
 /** The fewest points a shape can have and still be one: an outline needs
  *  three corners, a line two ends. Stated once, for main, the store and the
  *  view, which used to say it three times. */
-export const minShapePoints = (kind: MapShapeKind): number => (isClosedShape(kind) ? 3 : 2)
+export const minShapePoints = (kind: MapShapeKind, edge?: MapEdge): number =>
+  isClosedShape(kind) && (!edge || edge.way === 'all') ? 3 : 2
+
+/**
+ * An outline that runs off the map. Its points are then only the coast, from
+ * one edge of the map to another, and the rest of the outline goes round the
+ * map's edge from the last point back to the first: clockwise, or the other
+ * way. `all` is the whole map, with no coast (its points are the corners).
+ *
+ * The rectangle is the map's extent as the shape was drawn, which says which
+ * sides its ends were on. It is not the outline: that is worked out against
+ * the extent of the moment (`lib/mapEdge.ts`), so land that ran off the map
+ * still does once the map has grown, with nothing rewritten.
+ */
+export interface MapEdge extends MapBounds {
+  way: MapEdgeWay
+}
+export const MAP_EDGE_WAYS = ['clockwise', 'anticlockwise', 'all'] as const
+export type MapEdgeWay = (typeof MAP_EDGE_WAYS)[number]
 
 export interface MapShape {
   id: string
   kind: MapShapeKind
   points: { x: number; y: number }[]
+  /** Set when an outline runs off the map; omitted when it does not. */
+  edge?: MapEdge
   /** What the feature is called — "The Saltmarsh", "River Wend" — drawn as a
    *  label on the map. Omitted, not empty, when it has none. */
   name?: string

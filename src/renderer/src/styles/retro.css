@@ -2092,6 +2092,30 @@ button.map-place-name {
   stroke-linejoin: miter;
 }
 
+/* Water on land: the sea's dots on paper, with an ink shore. */
+.map-shape.water .map-shape-body {
+  fill: url(#map-water);
+  stroke: var(--ink);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
+.map-water-paper {
+  fill: var(--paper);
+}
+
+.map-water-art {
+  pointer-events: none;
+}
+
+/* Not a colour: what water lying across a coast is let through, which is the
+   land and the hachures off it. */
+.map-land-mask {
+  fill: white;
+  stroke: white;
+  stroke-width: 12px;
+}
+
 /* An area: hatched, with a dashed edge — a region over the land. */
 .map-shape.area .map-shape-body {
   fill: url(#map-hatch);
@@ -2358,6 +2382,12 @@ button.map-place-name {
   letter-spacing: 0.2em;
 }
 
+.map-label.feature.water {
+  font-size: 12px;
+  font-style: italic;
+  letter-spacing: 0.1em;
+}
+
 .map-label.feature.river {
   font-style: italic;
   transform: translate(-50%, -150%);
@@ -2481,6 +2511,24 @@ button.map-place-name {
   pointer-events: none;
 }
 
+/* Which side of a coast? The one under the pointer, drawn as it would be. */
+.map-draft.side.land {
+  fill: var(--paper);
+}
+
+.map-draft.side.water {
+  fill: url(#map-water);
+}
+
+.map-draft.side.area {
+  fill: url(#map-hatch);
+}
+
+/* An outline can be clicked off the map's edge, so the desk takes points. */
+.map-scroll[data-outline] {
+  cursor: crosshair;
+}
+
 /* Points to grab, drawn unscaled like the pins so they are the same size at
    every zoom. */
 .map-handle {
@@ -2511,6 +2559,15 @@ button.map-place-name {
   width: 12px;
   height: 12px;
   border-radius: 50%;
+  pointer-events: none;
+}
+
+/* The next point, on the map's edge: a diamond, so it is plainly caught. */
+.map-handle.edge {
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: var(--ink);
   pointer-events: none;
 }
 

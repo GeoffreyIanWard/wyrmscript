@@ -1,8 +1,14 @@
 import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import matter from 'gray-matter'
-import { MAP_SHAPE_KINDS, minShapePoints, storedMapId } from '../../shared/types'
-import type { MapShape, MapShapeKind } from '../../shared/types'
+import {
+  isClosedShape,
+  MAP_EDGE_WAYS,
+  MAP_SHAPE_KINDS,
+  minShapePoints,
+  storedMapId
+} from '../../shared/types'
+import type { MapEdge, MapEdgeWay, MapShape, MapShapeKind } from '../../shared/types'
 import { assertPlainId, isPlainId } from './plainId'
 
 /** Their own folder, not `map/`: that is the pins', and a pin reader that
@@ -24,6 +30,7 @@ interface MapShapeFrontmatter {
   id: string
   kind: MapShapeKind
   points: { x: number; y: number }[]
+  edge?: MapEdge
   name?: string
   map?: string
   created: string
@@ -48,6 +55,19 @@ function cleanPoints(value: unknown): { x: number; y: number }[] {
   return out
 }
 
+/** Which way round the map's edge the outline goes, and the extent it was
+ *  drawn against — whole, or not at all: half of one places nothing. */
+function cleanEdge(value: unknown): MapEdge | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const { x, y, width, height, way } = value as Record<string, unknown>
+  const n = [x, y, width, height]
+  if (!n.every((v): v is number => typeof v === 'number' && Number.isFinite(v))) return undefined
+  if (n[2] <= 0 || n[3] <= 0) return undefined
+  if (!(MAP_EDGE_WAYS as readonly unknown[]).includes(way)) return undefined
+  const [rx, ry, rw, rh] = n.map(Math.round)
+  return { x: rx, y: ry, width: rw, height: rh, way: way as MapEdgeWay }
+}
+
 /** Null for anything that isn't a usable shape (a stray pin file has no
  *  `kind`, for one, and an id that isn't plain could never be moved or
  *  deleted safely). */
@@ -55,7 +75,8 @@ function parseMapShapeFile(raw: string): MapShape | null {
   const data = matter(raw).data as Partial<Record<keyof MapShapeFrontmatter, unknown>>
   if (!isPlainId(data.id) || !isKind(data.kind)) return null
   const points = cleanPoints(data.points)
-  if (points.length < minShapePoints(data.kind)) return null
+  const edge = isClosedShape(data.kind) ? cleanEdge(data.edge) : undefined
+  if (points.length < minShapePoints(data.kind, edge)) return null
   const shape: MapShape = {
     id: data.id,
     kind: data.kind,
@@ -63,6 +84,7 @@ function parseMapShapeFile(raw: string): MapShape | null {
     created: typeof data.created === 'string' ? data.created : '',
     modified: typeof data.modified === 'string' ? data.modified : ''
   }
+  if (edge) shape.edge = edge
   if (typeof data.name === 'string' && data.name !== '') shape.name = data.name
   const map = storedMapId(data.map)
   if (map) shape.map = map
@@ -80,6 +102,8 @@ export async function writeMapShape(projectPath: string, shape: MapShape): Promi
     modified: new Date().toISOString()
   }
   // Written only when set: gray-matter throws on an undefined value.
+  const edge = cleanEdge(shape.edge)
+  if (edge) meta.edge = edge
   if (typeof shape.name === 'string' && shape.name !== '') meta.name = shape.name
   const map = storedMapId(shape.map)
   if (map) meta.map = map

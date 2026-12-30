@@ -9,6 +9,7 @@ import { resolveSyncConflicts, syncProject, type SyncTransport } from '../src/ma
 import { restoreBackup } from '../src/main/wyrm/backup'
 import { commitAll } from '../src/main/wyrm/git'
 import { createProject, saveProject } from '../src/main/wyrm/project'
+import { listMapShapes, writeMapShape } from '../src/main/wyrm/mapShapes'
 import { mergeMapLists } from '../src/main/wyrm/mergeMaps'
 
 /** The writer's answer as the resolution screen sends it: the choices, against
@@ -204,4 +205,39 @@ describe('two devices each adding a map', () => {
       expect(await mapsAt(a)).toEqual(['Port Cray', 'The Fens'])
     })
   }
+})
+
+describe('a coast that runs off the map, changed on two devices', () => {
+  const edge = { x: 0, y: 0, width: 2400, height: 1600, way: 'clockwise' as const }
+  const coast = {
+    id: 'coast',
+    kind: 'land' as const,
+    points: [
+      { x: 900, y: 0 },
+      { x: 800, y: 1600 }
+    ],
+    edge,
+    created: '2026-12-30T00:00:00.000Z',
+    modified: '2026-12-30T00:00:00.000Z'
+  }
+
+  it('merges the coast and its edge as one: never one device’s line on the other’s side', async () => {
+    const { a, b, transport } = await twoDevices()
+    await writeMapShape(a, coast)
+    await commitAll(a, 'A coast')
+    expect((await syncProject(a, transport)).status).toBe('pushed')
+    expect((await syncProject(b, transport)).status).toBe('pulled')
+    // One moves the coast; the other turns the land over.
+    await writeMapShape(b, { ...coast, points: [{ x: 300, y: 0 }, coast.points[1]] })
+    await commitAll(b, 'Move it')
+    expect((await syncProject(b, transport)).status).toBe('pushed')
+    await writeMapShape(a, { ...coast, edge: { ...edge, way: 'anticlockwise' } })
+    await commitAll(a, 'Turn it over')
+    expect((await syncProject(a, transport)).status).toBe('conflicts')
+    await resolveWith(a, [{ path: 'map-shapes/coast.md', resolution: 'theirs' }], transport)
+    expect((await listMapShapes(a))[0]).toMatchObject({
+      points: [{ x: 300, y: 0 }, coast.points[1]],
+      edge
+    })
+  })
 })

@@ -134,6 +134,7 @@ describe('shape geometry', () => {
     expect(pathFor('river', tri)).toContain(' C ')
     expect(MIN_POINTS).toEqual({
       land: 3,
+      water: 3,
       area: 3,
       border: 2,
       river: 2,
@@ -380,7 +381,7 @@ describe('city walls and gates', () => {
     expect(movePoint(ring, 3, { x: 5, y: 5 })[0]).toEqual({ x: 5, y: 5 })
     // A line whose ends do not meet moves one end only.
     expect(movePoint(ring.slice(0, 3), 0, { x: 2, y: 3 })[2]).toEqual({ x: 10, y: 10 })
-    expect(DRAW_ORDER).toEqual(['land', 'area', 'river', 'road', 'rail', 'wall', 'border'])
+    expect(DRAW_ORDER).toEqual(['land', 'water', 'area', 'river', 'road', 'rail', 'wall', 'border'])
   })
 
   it('offers a city gate among the settlements', () => {
@@ -413,16 +414,16 @@ describe('drawing on the map', () => {
     const createMapShape = vi.fn(async () => null)
     await renderMap([], { createMapShape })
     await tool('Area')
-    await clickMap(10, 10)
-    await clickMap(50, 10)
+    await clickMap(20, 20)
+    await clickMap(50, 20)
     await key('Enter')
     expect(createMapShape).not.toHaveBeenCalled()
     expect(hint()).toContain('Area needs at least 3 points — 2 so far.')
     await clickMap(50, 50)
     await key('Enter')
     expect(createMapShape).toHaveBeenCalledWith('area', [
-      { x: 10, y: 10 },
-      { x: 50, y: 10 },
+      { x: 20, y: 20 },
+      { x: 50, y: 20 },
       { x: 50, y: 50 }
     ])
   })
@@ -506,11 +507,11 @@ describe('drawing on the map', () => {
     async (name) => {
       await renderMap()
       await tool(name)
-      await clickMap(0, 0)
+      await clickMap(20, 20)
       await clickMap(60, 30)
-      await clickMap(120, 0)
+      await clickMap(120, 20)
       expect(document.querySelector('.map-draft')!.getAttribute('d')).toBe(
-        'M 0 0 L 60 30 L 120 0 L 120 0'
+        'M 20 20 L 60 30 L 120 20 L 120 20'
       )
     }
   )
@@ -630,6 +631,9 @@ describe('drawing on the map', () => {
     await tool('Land')
     // jsdom has no layout, so the view's centre clamps to the map's corner.
     expect(document.querySelector('.map-cursor')).toBeTruthy()
+    // Off the edge: a point there would run the land off the map.
+    for (const k of ['ArrowRight', 'ArrowDown'])
+      for (let i = 0; i < 5; i++) await key(k, region(), { altKey: true })
     await key(' ')
     for (let i = 0; i < 5; i++) await key('ArrowRight', region(), { altKey: true })
     await key(' ')
@@ -637,9 +641,9 @@ describe('drawing on the map', () => {
     await key(' ')
     await key('Enter')
     expect(createMapShape).toHaveBeenCalledWith('land', [
-      { x: 0, y: 0 },
-      { x: 40, y: 0 },
-      { x: 40, y: 40 }
+      { x: 40, y: 40 },
+      { x: 80, y: 40 },
+      { x: 80, y: 80 }
     ])
   })
 

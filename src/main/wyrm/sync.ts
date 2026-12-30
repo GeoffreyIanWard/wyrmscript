@@ -312,11 +312,13 @@ export function isFrontmattered(filepath: string): boolean {
   )
 }
 
-/** Fields that are one value in two keys: a position. Merged as a pair, so
- *  two moves never combine into a point neither device chose. */
+/** Fields that are one value in two keys: a position, or a coast and the
+ *  edge of the map it runs off. Merged as a pair, so two moves never combine
+ *  into a point neither device chose. */
 const PAIRS: [string, string][] = [
   ['x', 'y'],
-  ['boardX', 'boardY']
+  ['boardX', 'boardY'],
+  ['points', 'edge']
 ]
 
 /** isomorphic-git's line splitter, for merging exactly as it does. */
