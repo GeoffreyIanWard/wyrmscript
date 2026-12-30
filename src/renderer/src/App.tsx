@@ -506,7 +506,9 @@ function App(): JSX.Element {
   const [aboutOpen, setAboutOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [cloneOpen, setCloneOpen] = useState(false)
-  const [newProjectOpen, setNewProjectOpen] = useState(false)
+  // 'github': straight to naming a novel to keep there, from the home screen's
+  // list of GitHub novels when there are none (I-28).
+  const [newProjectOpen, setNewProjectOpen] = useState<false | 'choose' | 'github'>(false)
   const [versionDialog, setVersionDialog] = useState<'commit' | 'history' | 'variants' | null>(null)
   const [compileOpen, setCompileOpen] = useState(false)
   /**
@@ -887,7 +889,7 @@ function App(): JSX.Element {
         onCharacterGraph={() => setCharacterGraphOpen(true)}
         onWorldMap={() => useWyrm.getState().showMap()}
         onRestoreFrom={() => openSaveTo('restore')}
-        onNewProject={() => setNewProjectOpen(true)}
+        onNewProject={() => setNewProjectOpen('choose')}
         onSearch={() => setSearchOpen(true)}
         onPalette={() => setPaletteOpen(true)}
         focusMode={focusMode}
@@ -1001,8 +1003,22 @@ function App(): JSX.Element {
         <HelpLayer />
         {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
         {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
-        {cloneOpen && <CloneDialog onClose={() => setCloneOpen(false)} />}
-        {newProjectOpen && <NewProjectDialog onClose={() => setNewProjectOpen(false)} />}
+        {cloneOpen && (
+          <CloneDialog
+            onClose={() => setCloneOpen(false)}
+            onStartNew={() => {
+              setCloneOpen(false)
+              setNewProjectOpen('github')
+            }}
+          />
+        )}
+        {newProjectOpen && (
+          <NewProjectDialog
+            onClose={() => setNewProjectOpen(false)}
+            startForGithub={newProjectOpen === 'github'}
+            onKeepOnGithub={() => openSaveTo('github')}
+          />
+        )}
         {printError !== null && (
           <div className="dialog-overlay" onMouseDown={() => setPrintError(null)}>
             <div className="dialog" onMouseDown={(e) => e.stopPropagation()}>

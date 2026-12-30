@@ -33,15 +33,23 @@ import { GitHubSignIn } from './GitHubSignIn'
  * **A space already on this computer** is said so before anything is
  * fetched, with the copy that is here to open — a second copy is still one
  * press away, but never made by mistake.
+ *
+ * **Every answer has a next step** (I-28). A writer who had just signed in
+ * was told there were no novels and left with Back and Cancel. An empty list
+ * says how a novel comes to be in it, looks again when asked, and goes on to
+ * starting one where the host can (`onStartNew`).
  */
 export function BringDownPanel({
   onBroughtDown,
-  onBusy
+  onBusy,
+  onStartNew
 }: {
   /** A project arrived (the writer did not cancel the folder picker). */
   onBroughtDown: () => void
   /** Told while a project is being brought down, so the host can hold its own buttons. */
   onBusy?: (busy: boolean) => void
+  /** Goes on to a new novel to keep on GitHub, where there is none to bring down. */
+  onStartNew?: () => void
 }): JSX.Element {
   const cloneFromGithub = useWyrm((s) => s.cloneFromGithub)
   const openAdditionalProject = useWyrm((s) => s.openAdditionalProject)
@@ -71,6 +79,19 @@ export function BringDownPanel({
       live.current = false
     }
   }, [])
+  // The control the writer pressed (Sign in, Look Again) goes as the list
+  // comes, so the keyboard is given what replaces it — unless the writer has
+  // put it somewhere else meanwhile.
+  const next = useRef<HTMLButtonElement | null>(null)
+  const giveNext = useRef(false)
+  useEffect(() => {
+    if (!giveNext.current || (repos == null && listError == null)) return
+    giveNext.current = false
+    afterKeysUp(() => {
+      const at = document.activeElement
+      if (at == null || at === document.body) next.current?.focus()
+    })
+  }, [repos, listError])
   const loadRepos = (): void => {
     setRepos(null)
     setListError(null)
@@ -131,6 +152,21 @@ export function BringDownPanel({
     }
   }
 
+  const lookAgain = (isNext: boolean): JSX.Element => (
+    <button
+      type="button"
+      className="btn"
+      ref={isNext ? next : undefined}
+      disabled={busy}
+      onClick={() => {
+        giveNext.current = true
+        loadRepos()
+      }}
+    >
+      Look Again
+    </button>
+  )
+
   return (
     <>
       <fieldset>
@@ -151,6 +187,7 @@ export function BringDownPanel({
               onSignedIn={(login) => {
                 setAccount({ clientIdSet: true, login })
                 setJustSignedIn(true)
+                giveNext.current = true
                 loadRepos()
               }}
             />
@@ -166,20 +203,48 @@ export function BringDownPanel({
           <div className="dialog-hint">Looking for your novels…</div>
         )}
         {listError != null && (
-          <div className="dialog-hint">{listError} You can still paste an address below.</div>
+          <>
+            <div className="dialog-hint">{listError} You can still paste an address below.</div>
+            {account?.login != null && (
+              <div className="dialog-buttons" style={{ marginTop: 12 }}>
+                {lookAgain(true)}
+              </div>
+            )}
+          </>
         )}
         {repos != null && repos.length === 0 && (
-          <div className="dialog-hint">
-            No WyrmStar novels on this account yet. Paste an address below instead.
-          </div>
+          <>
+            <div className="dialog-hint">
+              None of your spaces on GitHub has a WyrmStar novel in it yet. To see one here, open it
+              on the computer it is on and save it to GitHub: File → Save To…, then the GitHub tab.
+            </div>
+            <div className="dialog-buttons" style={{ marginTop: 12 }}>
+              {lookAgain(onStartNew == null)}
+              {onStartNew != null && (
+                <button
+                  type="button"
+                  className="btn default"
+                  ref={next}
+                  disabled={busy}
+                  onClick={onStartNew}
+                >
+                  Start a New Novel…
+                </button>
+              )}
+            </div>
+          </>
+        )}
+        {repos != null && repos.length > 0 && (
+          <div className="dialog-hint">Choose one to bring it down to this computer.</div>
         )}
         {repos != null && repos.length > 0 && (
           <div className="version-list">
-            {repos.map((repo) => (
+            {repos.map((repo, i) => (
               <button
                 key={repo.cloneUrl}
                 type="button"
                 className="version-row"
+                ref={i === 0 ? next : undefined}
                 disabled={busy}
                 onClick={() => void bringDown(repo.cloneUrl)}
               >
@@ -225,7 +290,7 @@ export function BringDownPanel({
           <div>
             “{here.title}” from this space is already on this computer, in {here.path}.
           </div>
-          <div className="dialog-buttons">
+          <div className="dialog-buttons" style={{ marginTop: 12 }}>
             <button
               type="button"
               className="btn"
