@@ -2,20 +2,11 @@ import { useState } from 'react'
 import type { JSX } from 'react'
 import type { SyncOutcome } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
+import { spaceNameFor } from '../lib/githubCopy'
 import { MAX_LOCATIONS, timeAgo } from '../lib/saveLocations'
 import { isConnected, isRemoteMissing } from '../lib/syncState'
 import { useWyrm } from '../store'
 import { GitHubSignIn } from './GitHubSignIn'
-
-/** "My First Novel" → "my-first-novel": lowercase, dashed, never empty. */
-function slugify(title: string): string {
-  const slug = title
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-  return slug || 'project'
-}
 
 function Radio({
   label,
@@ -73,6 +64,7 @@ export function SaveDrawerGitHub({ locationCount }: { locationCount: number }): 
   const syncStatus = useWyrm((s) => s.syncStatus)
   const syncProblem = useWyrm((s) => s.syncProblem)
   const syncNeedsAttention = useWyrm((s) => s.syncNeedsAttention)
+  const githubProblem = useWyrm((s) => s.githubProblem)
 
   const [busy, setBusy] = useState<'connect' | 'sync' | 'disconnect' | 'signout' | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -81,7 +73,7 @@ export function SaveDrawerGitHub({ locationCount }: { locationCount: number }): 
   const [switching, setSwitching] = useState(false)
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
   const [connectMode, setConnectMode] = useState<'create' | 'existing'>('create')
-  const [repoName, setRepoName] = useState(() => slugify(project?.data.title ?? ''))
+  const [repoName, setRepoName] = useState(() => spaceNameFor(project?.data.title ?? ''))
   const [repoUrl, setRepoUrl] = useState('')
 
   const run = (kind: NonNullable<typeof busy>, work: () => Promise<unknown>): void => {
@@ -111,7 +103,17 @@ export function SaveDrawerGitHub({ locationCount }: { locationCount: number }): 
       connectMode === 'create'
         ? { create: true, name: repoName.trim() }
         : { create: false, url: repoUrl.trim() }
-    run('connect', () => useWyrm.getState().connectSync(options))
+    useWyrm.getState().dismissGithubProblem()
+    const path = project?.path
+    run('connect', async () => {
+      await useWyrm.getState().connectSync(options)
+      // A space just made is empty until something is sent, so it is sent
+      // now (F-53) — this project, not one that came to the front meanwhile.
+      // An existing address may hold work already: that is left to the writer.
+      if (!options.create || useWyrm.getState().project?.path !== path) return
+      setBusy('sync')
+      setOutcome(await useWyrm.getState().syncNow(true))
+    })
   }
 
   const syncNow = (): void => {
@@ -132,6 +134,13 @@ export function SaveDrawerGitHub({ locationCount }: { locationCount: number }): 
       {error != null && (
         <div className="error-text drawer-paper" role="alert">
           {error}
+        </div>
+      )}
+
+      {githubProblem != null && (
+        <div className="error-text drawer-paper" role="alert">
+          Your novel is made and safe on this computer, but its space on GitHub was not made.{' '}
+          {githubProblem}
         </div>
       )}
 

@@ -271,14 +271,49 @@ describe('the GitHub tab', () => {
   })
 
   it('connects a new private space', async () => {
-    vi.spyOn(api, 'getSyncStatus').mockResolvedValue(SIGNED_IN)
+    const status = vi.spyOn(api, 'getSyncStatus').mockResolvedValue(SIGNED_IN)
     const connect = vi.spyOn(api, 'connectSync').mockResolvedValue(LINKED)
+    const send = vi.spyOn(api, 'syncNow').mockResolvedValue({ status: 'pushed' })
     renderTab('github')
     expect(await screen.findByText('CONNECT THIS PROJECT')).toBeTruthy()
+    status.mockResolvedValue(LINKED)
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     })
     expect(connect).toHaveBeenCalledWith(path, { create: true, name: expect.any(String) })
+    // Sent as it is made (F-53): a space nothing was sent to is not a copy.
+    await waitFor(() => expect(send).toHaveBeenCalledWith(path))
+    expect(await screen.findByText('Sent to GitHub.')).toBeTruthy()
+  })
+
+  it('says why a new novel has no space there yet, until one is made', async () => {
+    vi.spyOn(api, 'getSyncStatus').mockResolvedValue(SIGNED_IN)
+    vi.spyOn(api, 'connectSync').mockResolvedValue(LINKED)
+    vi.spyOn(api, 'syncNow').mockResolvedValue({ status: 'pushed' })
+    useWyrm.setState({ githubProblem: 'A space named “winter” already exists.' })
+    renderTab('github')
+    await screen.findByText('CONNECT THIS PROJECT')
+    expect(screen.getByRole('alert').textContent).toMatch(/safe on this computer.*already exists/)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(useWyrm.getState().githubProblem).toBeNull()
+  })
+
+  it('sends nothing by itself to an address that may hold work already', async () => {
+    vi.spyOn(api, 'getSyncStatus').mockResolvedValue(SIGNED_IN)
+    vi.spyOn(api, 'connectSync').mockResolvedValue(LINKED)
+    const send = vi.spyOn(api, 'syncNow')
+    renderTab('github')
+    fireEvent.click(await screen.findByRole('radio', { name: 'Use an existing address' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Existing address' }), {
+      target: { value: 'https://github.com/demo/winter' }
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    })
+    expect(send).not.toHaveBeenCalled()
   })
 
   it('says why GitHub cannot be added when three places are kept already', async () => {
