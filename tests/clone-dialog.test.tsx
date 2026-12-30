@@ -58,7 +58,7 @@ describe('bringing a project down', () => {
     vi.spyOn(api, 'listGithubRepos').mockResolvedValue([])
     await renderDialog()
     await waitFor(() =>
-      expect(document.body.textContent).toContain('No WyrmStar novels on this account yet.')
+      expect(document.body.textContent).toContain('has a WyrmStar novel in it yet')
     )
   })
 

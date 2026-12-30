@@ -173,6 +173,121 @@ describe('File → New Project…', () => {
   })
 })
 
+describe('an account with no novels on it yet (I-28)', () => {
+  const novel = {
+    name: 'winter',
+    fullName: 'demo/winter',
+    cloneUrl: 'https://github.com/demo/winter.git',
+    private: true,
+    updatedAt: new Date().toISOString()
+  }
+  async function toGithub(): Promise<void> {
+    await act(async () => {
+      fireEvent.click(button(/^From GitHub/))
+    })
+    await settle()
+  }
+
+  it('goes on to a new novel, and then to its space on GitHub', async () => {
+    const keep = vi.fn()
+    await act(async () => {
+      render(<NewProjectDialog onClose={onClose} onKeepOnGithub={keep} />)
+    })
+    await toGithub()
+    await act(async () => {
+      fireEvent.click(button('Start a New Novel…'))
+    })
+    const field = screen.getByRole('textbox', { name: 'Title of your novel' })
+    expect(document.activeElement).toBe(field)
+    expect(document.body.textContent).toContain('make a space for it on GitHub')
+    // Back is to where the writer came from.
+    await act(async () => {
+      fireEvent.click(button('Back'))
+    })
+    expect(screen.getByText('Your novels on GitHub')).toBeTruthy()
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Start a New Novel…' }))
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title of your novel' }), {
+      target: { value: 'The Long Isle' }
+    })
+    await act(async () => {
+      fireEvent.click(button('Create…'))
+    })
+    await waitFor(() => expect(keep).toHaveBeenCalledTimes(1))
+    expect(onClose).toHaveBeenCalled()
+    expect(useWyrm.getState().project?.data.title).toBe('The Long Isle')
+  })
+
+  it('leaves a plain blank project alone', async () => {
+    const keep = vi.fn()
+    await act(async () => {
+      render(<NewProjectDialog onClose={onClose} onKeepOnGithub={keep} />)
+    })
+    await toGithub()
+    await act(async () => {
+      fireEvent.click(button('Back'))
+    })
+    await act(async () => {
+      fireEvent.click(button(/^A Blank Project/))
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title of your novel' }), {
+      target: { value: 'Winter' }
+    })
+    await act(async () => {
+      fireEvent.click(button('Create…'))
+    })
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(keep).not.toHaveBeenCalled()
+  })
+
+  it('looks again when asked, with the keyboard on what it finds', async () => {
+    const list = vi.spyOn(api, 'listGithubRepos').mockResolvedValue([])
+    await renderDialog()
+    await toGithub()
+    list.mockResolvedValue([novel])
+    const again = button('Look Again')
+    again.focus()
+    await act(async () => {
+      fireEvent.click(again)
+    })
+    await settle()
+    expect(screen.getByText(/Choose one to bring it down/)).toBeTruthy()
+    expect(document.activeElement).toBe(button(/demo\/winter/))
+  })
+
+  it('offers another try when GitHub could not be read', async () => {
+    const list = vi.spyOn(api, 'listGithubRepos').mockRejectedValue(new Error('No connection.'))
+    await renderDialog()
+    await toGithub()
+    expect(screen.getByText(/No connection\./)).toBeTruthy()
+    list.mockResolvedValue([novel])
+    await act(async () => {
+      fireEvent.click(button('Look Again'))
+    })
+    expect(button(/demo\/winter/)).toBeTruthy()
+  })
+
+  it('gives the keyboard the next step once signed in', async () => {
+    vi.spyOn(api, 'getGithubAccount').mockResolvedValue({ clientIdSet: true, login: null })
+    vi.spyOn(api, 'signInStart').mockResolvedValue({
+      userCode: 'WYRM-1234',
+      verificationUri: 'https://github.com/login/device',
+      expiresIn: 900
+    })
+    vi.spyOn(api, 'signInPoll').mockResolvedValue({ state: 'ok', login: 'demo' })
+    await act(async () => {
+      render(<CloneDialog onClose={onClose} onStartNew={() => {}} />)
+    })
+    const signIn = button('Sign in with GitHub')
+    signIn.focus()
+    await act(async () => {
+      fireEvent.click(signIn)
+    })
+    await waitFor(() => expect(document.activeElement).toBe(button('Start a New Novel…')))
+  })
+})
+
 describe('bringing down a space this computer already has', () => {
   const repos = [
     {

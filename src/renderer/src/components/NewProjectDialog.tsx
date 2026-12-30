@@ -19,11 +19,23 @@ type Step = 'choose' | 'blank' | 'github'
  * or a backup already has its name; every way asks only which folder it
  * goes in, and every way opens it beside what is open.
  */
-export function NewProjectDialog({ onClose }: { onClose: () => void }): JSX.Element {
+export function NewProjectDialog({
+  onClose,
+  startForGithub = false,
+  onKeepOnGithub
+}: {
+  onClose: () => void
+  /** Open at the title, for a novel to be kept on GitHub (from the home screen's list). */
+  startForGithub?: boolean
+  /** That novel is made and open: show where its space on GitHub is made (I-28). */
+  onKeepOnGithub?: () => void
+}): JSX.Element {
   const trapRef = useFocusTrap<HTMLDivElement>(onClose)
   const newProject = useWyrm((s) => s.newProject)
   const restoreFromBackup = useWyrm((s) => s.restoreFromBackup)
-  const [step, setStep] = useState<Step>('choose')
+  const [step, setStep] = useState<Step>(startForGithub ? 'blank' : 'choose')
+  // Whether the blank one was started from GitHub's empty list.
+  const [forGithub, setForGithub] = useState(startForGithub)
   const [title, setTitle] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -38,8 +50,9 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }): JSX.Elem
     if (step === 'github') afterKeysUp(() => back.current?.focus())
   }, [step])
 
-  const go = (next: Step): void => {
+  const go = (next: Step, toKeepOnGithub = false): void => {
     setProblem(null)
+    setForGithub(toKeepOnGithub)
     setStep(next)
   }
 
@@ -53,7 +66,10 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }): JSX.Elem
     setProblem(null)
     try {
       // Cancelling the folder picker leaves the dialog as it was.
-      if (await newProject(title.trim())) onClose()
+      if (await newProject(title.trim())) {
+        onClose()
+        if (forGithub) onKeepOnGithub?.()
+      }
     } catch (err) {
       setProblem(errorMessage(err))
     } finally {
@@ -163,10 +179,17 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }): JSX.Elem
               <div className="dialog-hint">
                 You will be asked which folder to keep it in. Its own folder is made there, named
                 for the novel.
+                {forGithub && ' Then you can make a space for it on GitHub.'}
               </div>
             </fieldset>
           )}
-          {step === 'github' && <BringDownPanel onBroughtDown={onClose} onBusy={setBusy} />}
+          {step === 'github' && (
+            <BringDownPanel
+              onBroughtDown={onClose}
+              onBusy={setBusy}
+              onStartNew={() => go('blank', true)}
+            />
+          )}
           {problem != null && (
             <div id="new-project-problem" className="error-text" role="alert">
               {problem}
@@ -180,7 +203,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }): JSX.Elem
               className="btn"
               ref={back}
               disabled={busy}
-              onClick={() => go('choose')}
+              onClick={() => go(step === 'blank' && forGithub ? 'github' : 'choose')}
             >
               Back
             </button>
