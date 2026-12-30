@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { JSX, RefObject } from 'react'
 import { useWyrm } from '../store'
 import { useFocusTrap } from '../lib/useFocusTrap'
 import { afterKeysUp } from '../lib/keys'
 import { errorMessage } from '../lib/errors'
+import { lastGithubChoice, rememberGithubChoice } from '../lib/githubCopy'
 import { BringDownPanel } from './BringDownPanel'
+import { GithubCopyChoice } from './GithubCopyChoice'
 
 type Step = 'choose' | 'blank' | 'github'
 
@@ -21,14 +23,11 @@ type Step = 'choose' | 'blank' | 'github'
  */
 export function NewProjectDialog({
   onClose,
-  startForGithub = false,
-  onKeepOnGithub
+  startForGithub = false
 }: {
   onClose: () => void
   /** Open at the title, for a novel to be kept on GitHub (from the home screen's list). */
   startForGithub?: boolean
-  /** That novel is made and open: show where its space on GitHub is made (I-28). */
-  onKeepOnGithub?: () => void
 }): JSX.Element {
   const trapRef = useFocusTrap<HTMLDivElement>(onClose)
   const newProject = useWyrm((s) => s.newProject)
@@ -36,6 +35,11 @@ export function NewProjectDialog({
   const [step, setStep] = useState<Step>(startForGithub ? 'blank' : 'choose')
   // Whether the blank one was started from GitHub's empty list.
   const [forGithub, setForGithub] = useState(startForGithub)
+  // Kept on GitHub too (F-53)? Null until answered here, which then stands
+  // for the answer given last time.
+  const [onGithub, setOnGithub] = useState<boolean | null>(startForGithub ? true : null)
+  const [signedIn, setSignedIn] = useState(false)
+  const onAccount = useCallback((found: boolean) => setSignedIn(found), [])
   const [title, setTitle] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -53,6 +57,7 @@ export function NewProjectDialog({
   const go = (next: Step, toKeepOnGithub = false): void => {
     setProblem(null)
     setForGithub(toKeepOnGithub)
+    if (next === 'blank') setOnGithub(toKeepOnGithub ? true : null)
     setStep(next)
   }
 
@@ -66,9 +71,10 @@ export function NewProjectDialog({
     setProblem(null)
     try {
       // Cancelling the folder picker leaves the dialog as it was.
-      if (await newProject(title.trim())) {
+      const keep = signedIn && (onGithub ?? lastGithubChoice())
+      if (await newProject(title.trim(), keep)) {
+        if (signedIn) rememberGithubChoice(keep)
         onClose()
-        if (forGithub) onKeepOnGithub?.()
       }
     } catch (err) {
       setProblem(errorMessage(err))
@@ -179,8 +185,14 @@ export function NewProjectDialog({
               <div className="dialog-hint">
                 You will be asked which folder to keep it in. Its own folder is made there, named
                 for the novel.
-                {forGithub && ' Then you can make a space for it on GitHub.'}
               </div>
+              <GithubCopyChoice
+                title={title}
+                on={onGithub}
+                disabled={busy}
+                onAccount={onAccount}
+                onToggle={setOnGithub}
+              />
             </fieldset>
           )}
           {step === 'github' && (

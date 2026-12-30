@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { DEFAULT_APPEARANCE, DEFAULT_STATS } from '../src/shared/types'
 import { api } from '../src/renderer/src/lib/api'
+import { errorMessage } from '../src/renderer/src/lib/errors'
 import { useWyrm, __disposeAll } from '../src/renderer/src/store'
 import { NewProjectDialog } from '../src/renderer/src/components/NewProjectDialog'
 import { CloneDialog } from '../src/renderer/src/components/CloneDialog'
@@ -42,6 +43,7 @@ const button = (name: string | RegExp): HTMLElement => screen.getByRole('button'
 beforeEach(() => {
   vi.restoreAllMocks()
   onClose.mockClear()
+  window.localStorage.clear()
   window.dispatchEvent(new Event('blur'))
   vi.spyOn(api, 'getGithubAccount').mockResolvedValue({ clientIdSet: true, login: 'demo' })
   vi.spyOn(api, 'listGithubRepos').mockResolvedValue([])
@@ -51,6 +53,7 @@ afterEach(() => {
   cleanup()
   useWyrm.setState({
     project: null,
+    githubProblem: null,
     booted: false,
     parked: {},
     openPaths: [],
@@ -173,6 +176,148 @@ describe('File → New Project…', () => {
   })
 })
 
+const copyBox = (): HTMLElement =>
+  screen.getByRole('checkbox', { name: 'Keep a private copy on GitHub' })
+/** Types a title and presses Create…. */
+async function name(title: string): Promise<void> {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Title of your novel' }), {
+    target: { value: title }
+  })
+  await act(async () => {
+    fireEvent.click(button('Create…'))
+  })
+}
+
+describe('a new novel kept on GitHub from the start (F-53)', () => {
+  async function toBlank(): Promise<void> {
+    await renderDialog()
+    await act(async () => {
+      fireEvent.click(button(/^A Blank Project/))
+    })
+    await settle()
+  }
+
+  it('makes its private space and sends it, once ticked, and remembers the choice', async () => {
+    const connect = vi.spyOn(api, 'connectSync')
+    const send = vi.spyOn(api, 'syncNow')
+    await toBlank()
+    expect(copyBox().getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(copyBox())
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title of your novel' }), {
+      target: { value: 'L’Été Long' }
+    })
+    expect(document.body.textContent).toContain(
+      'named “l-ete-long” is made for it in demo’s account'
+    )
+    await name('L’Été Long')
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    const path = useWyrm.getState().project!.path
+    expect(connect).toHaveBeenCalledWith(path, { create: true, name: 'l-ete-long' })
+    expect(send).toHaveBeenCalledWith(path)
+    await waitFor(() => expect(useWyrm.getState().syncStatus?.lastSyncAt).not.toBeNull())
+    expect(useWyrm.getState().syncStatus?.mode).toBe('github')
+
+    cleanup()
+    await toBlank()
+    expect(copyBox().getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('sends nothing anywhere unless it is ticked', async () => {
+    const connect = vi.spyOn(api, 'connectSync')
+    await toBlank()
+    await name('Winter')
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    await settle()
+    expect(connect).not.toHaveBeenCalled()
+  })
+
+  it('is not offered with nobody signed in, whatever was chosen before', async () => {
+    window.localStorage.setItem('wyrmstar.newProjectOnGithub', 'yes')
+    vi.spyOn(api, 'getGithubAccount').mockResolvedValue({ clientIdSet: true, login: null })
+    const connect = vi.spyOn(api, 'connectSync')
+    await toBlank()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    await name('Winter')
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(connect).not.toHaveBeenCalled()
+  })
+
+  it('makes no space when the folder picker is cancelled', async () => {
+    vi.spyOn(api, 'createProject').mockResolvedValue(null)
+    const connect = vi.spyOn(api, 'connectSync')
+    await toBlank()
+    fireEvent.click(copyBox())
+    await name('Winter')
+    await settle()
+    expect(connect).not.toHaveBeenCalled()
+    expect(copyBox().getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('keeps the novel and says why when the space cannot be made', async () => {
+    vi.spyOn(api, 'connectSync').mockRejectedValue(new Error('A space named “winter” exists.'))
+    const send = vi.spyOn(api, 'syncNow')
+    await act(async () => {
+      await useWyrm.getState().newProject('Winter', true)
+    })
+    await waitFor(() =>
+      expect(useWyrm.getState().githubProblem).toBe('A space named “winter” exists.')
+    )
+    expect(useWyrm.getState().project?.data.title).toBe('Winter')
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('gives the reason alone, without the plumbing it arrived in', () => {
+    const arrived = "Error invoking remote method 'sync:connect': Error: That name is taken."
+    expect(errorMessage(new Error(arrived))).toBe('That name is taken.')
+    expect(errorMessage(new Error('Error: kept as written'))).toBe('Error: kept as written')
+  })
+
+  it('links and sends the new novel, not one brought forward meanwhile', async () => {
+    const first = await openDemo()
+    const real = api.connectSync.bind(api)
+    let answer = (): void => {}
+    vi.spyOn(api, 'connectSync').mockImplementation(async (path, options) => {
+      await new Promise<void>((resolve) => (answer = resolve))
+      return real(path, options)
+    })
+    const send = vi.spyOn(api, 'syncNow')
+    await act(async () => {
+      await useWyrm.getState().newProject('Behind Another', true)
+    })
+    const made = useWyrm.getState().project!.path
+    await act(async () => {
+      await useWyrm.getState().focusProject(first)
+    })
+    const before = useWyrm.getState().syncStatus?.remoteUrl
+    await act(async () => answer())
+    await waitFor(() => expect(send).toHaveBeenCalledWith(made))
+    expect(send).not.toHaveBeenCalledWith(first)
+    expect(useWyrm.getState().syncStatus?.remoteUrl).toBe(before)
+    expect(useWyrm.getState().parked[made].syncStatus?.mode).toBe('github')
+  })
+
+  it('is offered on the home screen too, as soon as somebody signs in', async () => {
+    const account = vi
+      .spyOn(api, 'getGithubAccount')
+      .mockResolvedValue({ clientIdSet: true, login: null })
+    const connect = vi.spyOn(api, 'connectSync')
+    let view!: ReturnType<typeof render>
+    await act(async () => {
+      view = render(<Welcome onCloneFromGithub={() => {}} githubOpen />)
+    })
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    account.mockResolvedValue({ clientIdSet: true, login: 'demo' })
+    await act(async () => {
+      view.rerender(<Welcome onCloneFromGithub={() => {}} githubOpen={false} />)
+    })
+    fireEvent.click(copyBox())
+    await name('Winter')
+    await waitFor(() =>
+      expect(connect).toHaveBeenCalledWith(expect.any(String), { create: true, name: 'winter' })
+    )
+  })
+})
+
 describe('an account with no novels on it yet (I-28)', () => {
   const novel = {
     name: 'winter',
@@ -188,18 +333,18 @@ describe('an account with no novels on it yet (I-28)', () => {
     await settle()
   }
 
-  it('goes on to a new novel, and then to its space on GitHub', async () => {
-    const keep = vi.fn()
-    await act(async () => {
-      render(<NewProjectDialog onClose={onClose} onKeepOnGithub={keep} />)
-    })
+  it('goes on to a new novel to be kept there, and back to the list', async () => {
+    const connect = vi.spyOn(api, 'connectSync')
+    await renderDialog()
     await toGithub()
     await act(async () => {
       fireEvent.click(button('Start a New Novel…'))
     })
+    await settle()
     const field = screen.getByRole('textbox', { name: 'Title of your novel' })
     expect(document.activeElement).toBe(field)
-    expect(document.body.textContent).toContain('make a space for it on GitHub')
+    // Asked for from the GitHub list, so it is ticked already.
+    expect(copyBox().getAttribute('aria-checked')).toBe('true')
     // Back is to where the writer came from.
     await act(async () => {
       fireEvent.click(button('Back'))
@@ -208,37 +353,15 @@ describe('an account with no novels on it yet (I-28)', () => {
     await act(async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Start a New Novel…' }))
     })
-    fireEvent.change(screen.getByRole('textbox', { name: 'Title of your novel' }), {
-      target: { value: 'The Long Isle' }
-    })
-    await act(async () => {
-      fireEvent.click(button('Create…'))
-    })
-    await waitFor(() => expect(keep).toHaveBeenCalledTimes(1))
+    await settle()
+    await name('The Long Isle')
+    await waitFor(() =>
+      expect(connect).toHaveBeenCalledWith(expect.any(String), {
+        create: true,
+        name: 'the-long-isle'
+      })
+    )
     expect(onClose).toHaveBeenCalled()
-    expect(useWyrm.getState().project?.data.title).toBe('The Long Isle')
-  })
-
-  it('leaves a plain blank project alone', async () => {
-    const keep = vi.fn()
-    await act(async () => {
-      render(<NewProjectDialog onClose={onClose} onKeepOnGithub={keep} />)
-    })
-    await toGithub()
-    await act(async () => {
-      fireEvent.click(button('Back'))
-    })
-    await act(async () => {
-      fireEvent.click(button(/^A Blank Project/))
-    })
-    fireEvent.change(screen.getByRole('textbox', { name: 'Title of your novel' }), {
-      target: { value: 'Winter' }
-    })
-    await act(async () => {
-      fireEvent.click(button('Create…'))
-    })
-    await waitFor(() => expect(onClose).toHaveBeenCalled())
-    expect(keep).not.toHaveBeenCalled()
   })
 
   it('looks again when asked, with the keyboard on what it finds', async () => {

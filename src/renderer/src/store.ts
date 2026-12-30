@@ -63,6 +63,7 @@ import {
 import { api, apiSettled } from './lib/api'
 import { isConnected } from './lib/syncState'
 import { errorMessage } from './lib/errors'
+import { spaceNameFor } from './lib/githubCopy'
 import { compile, compileFileName, PAGED_FORMATS, renderHtml } from './lib/compile'
 import { validScale } from './lib/mapScale'
 import {
@@ -216,6 +217,7 @@ export const SLICE_KEYS = [
   'syncNeedsAttention',
   'waitingConflicts',
   'syncProblem',
+  'githubProblem',
   'unreachable',
   'behind',
   'diverged',
@@ -357,7 +359,8 @@ interface WyrmState {
   boot(): Promise<void>
   /** A blank novel with this title, in the folder the writer picks, opened
    *  beside whatever is open (I-24). False if they cancelled the picker. */
-  newProject(title: string): Promise<boolean>
+  /** `onGithub`: also make it a private space there and send it (F-53). */
+  newProject(title: string, onGithub?: boolean): Promise<boolean>
   /** Ask for a project with the native picker and open it beside whatever
    *  is open — or bring it forward, if it is open already. */
   openProject(): Promise<void>
@@ -469,6 +472,13 @@ interface WyrmState {
    * than throwing, so the flag alone never saw it.
    */
   syncProblem: string | null
+  /**
+   * F-53: why the space a new novel was to have on GitHub could not be made,
+   * or null. The novel is on this computer all the same. App opens the Save
+   * To drawer at GitHub for it, when its project is in front.
+   */
+  githubProblem: string | null
+  dismissGithubProblem(): void
   /**
    * F-50: the backup targets that could not be reached when last checked —
    * a card not plugged in. Checked as the project loads, after every backup,
@@ -1138,6 +1148,7 @@ function emptySlice(): ProjectSlice {
     syncNeedsAttention: false,
     waitingConflicts: null,
     syncProblem: null,
+    githubProblem: null,
     unreachable: [],
     behind: [],
     diverged: [],
@@ -1562,6 +1573,31 @@ export const useWyrm = create<WyrmState>((set, get) => {
     set({ parked: { ...parked, [path]: { ...slice, ...patch } } })
   }
 
+  /**
+   * F-53: makes a new novel its private space on GitHub and sends it there.
+   * By path throughout: another novel can come to the front while GitHub
+   * answers, and neither the link nor the send may land on that one.
+   *
+   * The space not being made is the writer's to know (a name already taken,
+   * no connection), so it is kept as `githubProblem`. A send that fails after
+   * that is an ordinary sync failure: the card says so, and the next save
+   * point tries again.
+   */
+  async function keepOnGithub(path: string, name: string): Promise<void> {
+    try {
+      const syncStatus = await api.connectSync(path, { create: true, name })
+      patchSliceAt(path, () => ({ syncStatus }))
+    } catch (err) {
+      patchSliceAt(path, () => ({ githubProblem: errorMessage(err) }))
+      return
+    }
+    if (get().project?.path === path)
+      await get()
+        .syncNow(false)
+        .catch(() => {})
+    else if (get().parked[path]) await syncParked(path)
+  }
+
   async function loadProject(info: ProjectInfo, keepOthersOpen = false): Promise<void> {
     // Saving before the state is swapped away, or the pending edit is lost
     // with the fields it lived in.
@@ -1608,6 +1644,7 @@ export const useWyrm = create<WyrmState>((set, get) => {
       syncNeedsAttention: false,
       waitingConflicts: null,
       syncProblem: null,
+      githubProblem: null,
       unreachable: [],
       behind: [],
       diverged: [],
@@ -1705,6 +1742,7 @@ export const useWyrm = create<WyrmState>((set, get) => {
     syncNeedsAttention: false,
     waitingConflicts: null,
     syncProblem: null,
+    githubProblem: null,
     unreachable: [],
     behind: [],
     diverged: [],
@@ -1934,7 +1972,7 @@ export const useWyrm = create<WyrmState>((set, get) => {
       return true
     },
 
-    async newProject(title) {
+    async newProject(title, onGithub = false) {
       // Before anything is made (I-25): `loadProject` saves the page too, and
       // a save failing there left a new folder on disk that never opened.
       await get().flushSave()
@@ -1944,6 +1982,9 @@ export const useWyrm = create<WyrmState>((set, get) => {
       // dispose their runtimes for a project nobody asked to lose.
       if (!info) return false
       await loadProject(info, true)
+      // Not waited for: the novel is open and can be written in, and what
+      // GitHub answers is recorded on it wherever it is by then.
+      if (onGithub) void keepOnGithub(info.path, spaceNameFor(info.data.title))
       return true
     },
 
@@ -2337,7 +2378,13 @@ export const useWyrm = create<WyrmState>((set, get) => {
     async connectSync(options) {
       const { project } = get()
       if (!project) return
-      set({ syncStatus: await api.connectSync(project.path, options) })
+      const path = project.path
+      const syncStatus = await api.connectSync(path, options)
+      patchSliceAt(path, () => ({ syncStatus, githubProblem: null }))
+    },
+
+    dismissGithubProblem() {
+      if (get().githubProblem != null) set({ githubProblem: null })
     },
 
     async disconnectSync() {

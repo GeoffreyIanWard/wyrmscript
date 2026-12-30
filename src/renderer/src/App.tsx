@@ -551,7 +551,9 @@ function App(): JSX.Element {
     setCharacterGraphOpen(false)
     setVersionDialog(null)
     setCompileOpen(false)
-    setSaveTo(null)
+    // Closed, or opened for the novel now in front if its space on GitHub
+    // could not be made while it was behind another (F-53).
+    setSaveTo(useWyrm.getState().githubProblem != null ? { tab: 'github' } : null)
     setPaletteOpen(false)
     setSearchOpen(false)
     // Deliberately not About: it belongs to the application, not a project,
@@ -567,6 +569,17 @@ function App(): JSX.Element {
     }
     previousFocused.current = focusedPath
   }, [focusedPath, closeAllDialogs])
+  // A new novel's space on GitHub could not be made (F-53): the drawer opens
+  // where it can be put right, saying why. Only over that novel: one behind
+  // another waits, and `closeAllDialogs` opens it as it comes forward.
+  useEffect(
+    () =>
+      useWyrm.subscribe((state, prev) => {
+        if (state.githubProblem == null || state.githubProblem === prev.githubProblem) return
+        if (state.project?.path === prev.project?.path) openSaveTo('github')
+      }),
+    [openSaveTo]
+  )
   // Set by MenuBar so ⌥F / F10 can move focus into the bar without App
   // reaching into its DOM (F-07).
   const focusMenusRef = useRef<(() => void) | null>(null)
@@ -983,7 +996,9 @@ function App(): JSX.Element {
                   </FocusedProjectWindow>
                 )
               })
-            : booted && <Welcome onCloneFromGithub={() => setCloneOpen(true)} />}
+            : booted && (
+                <Welcome onCloneFromGithub={() => setCloneOpen(true)} githubOpen={cloneOpen} />
+              )}
         </div>
         <MinimizedIcons paths={minimized} parked={parked} />
         {prefsOpen && statsSettings && (
@@ -1016,7 +1031,6 @@ function App(): JSX.Element {
           <NewProjectDialog
             onClose={() => setNewProjectOpen(false)}
             startForGithub={newProjectOpen === 'github'}
-            onKeepOnGithub={() => openSaveTo('github')}
           />
         )}
         {printError !== null && (
@@ -1070,9 +1084,14 @@ function App(): JSX.Element {
         {saveTo != null && (
           <ErrorBoundary label="Save To" onDismiss={() => setSaveTo(null)}>
             <SaveDrawer
+              // Asked for another tab while it is open: it opens there.
+              key={saveTo.tab ?? 'save'}
               initialTab={saveTo.tab}
               focusId={saveTo.focus}
-              onClose={() => setSaveTo(null)}
+              onClose={() => {
+                setSaveTo(null)
+                useWyrm.getState().dismissGithubProblem()
+              }}
             />
           </ErrorBoundary>
         )}

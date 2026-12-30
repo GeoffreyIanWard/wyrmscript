@@ -1,14 +1,23 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { JSX } from 'react'
 import { useWyrm } from '../store'
 import { errorMessage } from '../lib/errors'
+import { lastGithubChoice, rememberGithubChoice } from '../lib/githubCopy'
+import { GithubCopyChoice } from './GithubCopyChoice'
 import { WyrmIcon } from './icons'
 
 function recentDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-export function Welcome({ onCloneFromGithub }: { onCloneFromGithub: () => void }): JSX.Element {
+export function Welcome({
+  onCloneFromGithub,
+  githubOpen = false
+}: {
+  onCloneFromGithub: () => void
+  /** The From GitHub… window is up: the account may have changed once it closes. */
+  githubOpen?: boolean
+}): JSX.Element {
   const newProject = useWyrm((s) => s.newProject)
   const openProject = useWyrm((s) => s.openProject)
   const openRecentProject = useWyrm((s) => s.openRecentProject)
@@ -16,6 +25,10 @@ export function Welcome({ onCloneFromGithub }: { onCloneFromGithub: () => void }
   const recentProjects = useWyrm((s) => s.recentProjects)
   const loadRecentProjects = useWyrm((s) => s.loadRecentProjects)
   const [title, setTitle] = useState('')
+  // Kept on GitHub too (F-53)? As in `NewProjectDialog`.
+  const [onGithub, setOnGithub] = useState<boolean | null>(null)
+  const [signedIn, setSignedIn] = useState(false)
+  const onAccount = useCallback((found: boolean) => setSignedIn(found), [])
   const [problem, setProblem] = useState<string | null>(null)
   // With no project open there is nowhere else to hear that one could not be
   // made, restored or opened (I-25).
@@ -31,7 +44,10 @@ export function Welcome({ onCloneFromGithub }: { onCloneFromGithub: () => void }
       setProblem('Give your novel a title first. Its folder is named for it.')
       return
     }
-    attempt(() => newProject(title.trim()))
+    const keep = signedIn && (onGithub ?? lastGithubChoice())
+    attempt(async () => {
+      if ((await newProject(title.trim(), keep)) && signedIn) rememberGithubChoice(keep)
+    })
   }
 
   // F-24: Welcome only ever renders with no project open, which is exactly
@@ -104,6 +120,13 @@ export function Welcome({ onCloneFromGithub }: { onCloneFromGithub: () => void }
                 {problem}
               </div>
             )}
+            <GithubCopyChoice
+              title={title}
+              on={onGithub}
+              recheck={githubOpen}
+              onAccount={onAccount}
+              onToggle={setOnGithub}
+            />
           </fieldset>
           {failure != null && (
             <div className="error-text" role="alert">
