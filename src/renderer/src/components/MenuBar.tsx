@@ -3,12 +3,28 @@ import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { EntityType } from '../../../shared/types'
 import { useWyrm } from '../store'
 import { isConnected } from '../lib/syncState'
+import { dialogUp } from '../lib/dialogUp'
 import { selectionOnScreen } from '../lib/scratchPad'
 import { WyrmIcon } from './icons'
 
 type MenuItem =
   | { kind: 'sep' }
-  | { kind: 'item'; label: string; shortcut?: string; disabled?: boolean; action?: () => void }
+  | {
+      kind: 'item'
+      label: string
+      shortcut?: string
+      disabled?: boolean
+      /** It brings up a window, so it is off while one is already up (I-29). */
+      opensWindow?: boolean
+      action?: () => void
+    }
+
+/** Asked afresh each time — as the menu is drawn, walked and chosen from —
+ *  since the bar is not rendered again when a window comes up. The bar sits
+ *  above every window, so without this a second could open over, or under,
+ *  the first. */
+const isOff = (item: Extract<MenuItem, { kind: 'item' }>): boolean =>
+  Boolean(item.disabled) || (Boolean(item.opensWindow) && dialogUp())
 
 type Menu = { title: string | JSX.Element; key: string; items: MenuItem[] }
 
@@ -115,13 +131,14 @@ export function MenuBar({
       key: 'wyrm',
       title: <WyrmIcon />,
       items: [
-        { kind: 'item', label: 'About WyrmStar…', action: onAbout },
+        { kind: 'item', label: 'About WyrmStar…', opensWindow: true, action: onAbout },
         { kind: 'sep' },
         {
           // Not gated on a project: the keys are the same either way, and the
           // Welcome screen is where someone is most likely to ask.
           kind: 'item',
           label: 'Keyboard Shortcuts…',
+          opensWindow: true,
           shortcut: '⌘/',
           action: onShortcuts
         },
@@ -130,7 +147,13 @@ export function MenuBar({
           label: helpMode ? 'Stop Guided Help' : 'Guided Help',
           action: () => useWyrm.getState().setHelpMode(!helpMode)
         },
-        { kind: 'item', label: 'Preferences…', shortcut: '⌘,', action: onPreferences }
+        {
+          kind: 'item',
+          label: 'Preferences…',
+          opensWindow: true,
+          shortcut: '⌘,',
+          action: onPreferences
+        }
       ]
     },
     {
@@ -155,6 +178,7 @@ export function MenuBar({
         {
           kind: 'item',
           label: 'Create Save Point…',
+          opensWindow: true,
           shortcut: '⌘S',
           disabled: !hasProject,
           action: () => onVersionDialog('commit')
@@ -163,6 +187,7 @@ export function MenuBar({
           // F-50: where the work is kept — this folder, drives and cards, GitHub.
           kind: 'item',
           label: 'Save To…',
+          opensWindow: true,
           disabled: !hasProject,
           action: onSaveTo
         },
@@ -171,12 +196,14 @@ export function MenuBar({
           // one. With nothing open, the home screen offers the same two.
           kind: 'item',
           label: 'Restore From…',
+          opensWindow: true,
           disabled: !hasProject,
           action: onRestoreFrom
         },
         {
           kind: 'item',
           label: 'History',
+          opensWindow: true,
           shortcut: '⌘Y',
           disabled: !hasDoc,
           action: () => onVersionDialog('history')
@@ -184,15 +211,17 @@ export function MenuBar({
         {
           kind: 'item',
           label: 'Variants…',
+          opensWindow: true,
           disabled: !hasDoc,
           action: () => onVersionDialog('variants')
         },
         { kind: 'sep' },
         // I-24: a choice first — blank, from GitHub or from a backup.
-        { kind: 'item', label: 'New Project…', action: onNewProject },
+        { kind: 'item', label: 'New Project…', opensWindow: true, action: onNewProject },
         {
           kind: 'item',
           label: 'Open Project…',
+          opensWindow: true,
           shortcut: '⌘O',
           action: () => void useWyrm.getState().openProject()
         },
@@ -200,6 +229,7 @@ export function MenuBar({
         {
           kind: 'item',
           label: 'Compile Manuscript…',
+          opensWindow: true,
           shortcut: '⇧⌘E',
           disabled: !hasProject,
           action: onCompile
@@ -207,6 +237,7 @@ export function MenuBar({
         {
           kind: 'item',
           label: 'Print Manuscript…',
+          opensWindow: true,
           // ⌘P prints what is in front (F-52): the map while it is up.
           shortcut: mainViewKind === 'map' ? undefined : '⌘P',
           disabled: !hasProject,
@@ -215,6 +246,7 @@ export function MenuBar({
         {
           kind: 'item',
           label: 'Print Map…',
+          opensWindow: true,
           shortcut: mainViewKind === 'map' ? '⌘P' : undefined,
           disabled: !hasProject,
           action: () => useWyrm.getState().openMapPrint()
@@ -326,6 +358,7 @@ export function MenuBar({
         {
           kind: 'item',
           label: 'Command Palette…',
+          opensWindow: true,
           shortcut: '⌘K',
           disabled: !hasProject,
           action: onPalette
@@ -352,21 +385,37 @@ export function MenuBar({
         {
           kind: 'item',
           label: 'Add Card…',
+          opensWindow: true,
           shortcut: '⌥⌘N',
           disabled: !hasProject,
-          // The menu bar sits above dialogs, so this can be chosen with one
-          // open; Add Card would then take focus behind it.
-          action: () => {
-            if (!document.querySelector('.dialog-overlay')) useWyrm.getState().openAddCard()
-          }
+          action: () => useWyrm.getState().openAddCard()
         },
         { kind: 'sep' },
-        { kind: 'item', label: 'Timeline…', disabled: !hasProject, action: onTimeline },
-        { kind: 'item', label: 'Plot Graph…', disabled: !hasProject, action: onPlotGraph },
-        { kind: 'item', label: 'Plotlines…', disabled: !hasProject, action: onPlotlines },
+        {
+          kind: 'item',
+          label: 'Timeline…',
+          opensWindow: true,
+          disabled: !hasProject,
+          action: onTimeline
+        },
+        {
+          kind: 'item',
+          label: 'Plot Graph…',
+          opensWindow: true,
+          disabled: !hasProject,
+          action: onPlotGraph
+        },
+        {
+          kind: 'item',
+          label: 'Plotlines…',
+          opensWindow: true,
+          disabled: !hasProject,
+          action: onPlotlines
+        },
         {
           kind: 'item',
           label: 'Character Graph…',
+          opensWindow: true,
           disabled: !hasProject,
           action: onCharacterGraph
         },
@@ -419,6 +468,7 @@ export function MenuBar({
         {
           kind: 'item',
           label: 'Sync Now',
+          opensWindow: true,
           disabled: !canSync,
           // Only to stop an unhandled rejection: `syncNow` raises the quiet
           // needs-attention flag itself before rethrowing, so a failure still
@@ -433,6 +483,7 @@ export function MenuBar({
         {
           kind: 'item',
           label: 'Project Search…',
+          opensWindow: true,
           shortcut: '⇧⌘F',
           disabled: !hasProject,
           action: onSearch
@@ -442,7 +493,7 @@ export function MenuBar({
   ]
 
   const runItem = (item: MenuItem): void => {
-    if (item.kind !== 'item' || item.disabled) return
+    if (item.kind !== 'item' || isOff(item)) return
     setOpen(null)
     setActiveItem(-1)
     barRef.current?.querySelector<HTMLElement>('.menu-title')?.blur()
@@ -453,7 +504,7 @@ export function MenuBar({
   const enabledIndexes = (key: string): number[] => {
     const menu = menus.find((m) => m.key === key)
     if (!menu) return []
-    return menu.items.flatMap((item, i) => (item.kind === 'item' && !item.disabled ? [i] : []))
+    return menu.items.flatMap((item, i) => (item.kind === 'item' && !isOff(item) ? [i] : []))
   }
 
   const openMenu = (key: string, land: 'first' | 'last' | 'none' = 'none'): void => {
@@ -610,10 +661,10 @@ export function MenuBar({
                       key={i}
                       type="button"
                       role="menuitem"
-                      disabled={item.disabled}
+                      disabled={isOff(item)}
                       data-active={i === activeItem ? 'true' : undefined}
-                      className={`menu-item${item.disabled ? ' disabled' : ''}${i === activeItem ? ' active' : ''}`}
-                      onMouseEnter={() => !item.disabled && setActiveItem(i)}
+                      className={`menu-item${isOff(item) ? ' disabled' : ''}${i === activeItem ? ' active' : ''}`}
+                      onMouseEnter={() => !isOff(item) && setActiveItem(i)}
                       onMouseDown={(e) => {
                         e.stopPropagation()
                         runItem(item)

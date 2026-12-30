@@ -46,6 +46,7 @@ import type { ProjectSlice } from './store'
 import { api, isElectron } from './lib/api'
 import { summarize } from './lib/stats'
 import { errorMessage } from './lib/errors'
+import { dialogUp } from './lib/dialogUp'
 import { DEFAULT_COMPILE_OPTIONS } from './lib/compile'
 
 import { DEFAULT_APPEARANCE } from '../../shared/types'
@@ -56,6 +57,11 @@ const isElectronMac = /Macintosh/.test(navigator.userAgent) && /Electron/.test(n
  *  overlay, so the menu bar needs clearance on the right the way the macOS
  *  build already needs it on the left for the traffic lights. */
 const isElectronWin = /Windows/.test(navigator.userAgent) && /Electron/.test(navigator.userAgent)
+
+/** Opens a window from a shortcut, unless one is already up (I-29). */
+function openWindow(open: () => void): void {
+  if (!dialogUp()) open()
+}
 
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now())
@@ -536,9 +542,10 @@ function App(): JSX.Element {
    * was opened.
    *
    * Dialogs are app-modal and read the focused project live, which is the
-   * settled design — but the menu bar sits above the dialog overlay, so the
-   * project underneath a dialog *can* change while it is open (File → Open in
-   * New Window, or ⇧⌘O). The dialog would then silently retarget: Compile
+   * settled design — but the project underneath a dialog *can* change while it
+   * is open: a project opened from the dialog itself, or one that finishes
+   * opening after it came up. (The menus and shortcuts that open one are off
+   * while a dialog is up, I-29.) The dialog would then silently retarget: Compile
    * opened for one novel, exporting another. Closing on a focus change is the
    * honest resolution — the writer re-opens it against the project they can
    * now see, rather than acting on one they cannot.
@@ -634,6 +641,17 @@ function App(): JSX.Element {
     void boot()
   }, [boot])
 
+  // The page is saved first, and another window can come up meanwhile, so
+  // whether one is up is asked both before and after.
+  const openVersionDialog = useCallback((dialog: 'commit' | 'history' | 'variants'): void => {
+    openWindow(() => {
+      void useWyrm
+        .getState()
+        .flushSave()
+        .then(() => openWindow(() => setVersionDialog(dialog)))
+    })
+  }, [])
+
   // F-38. Uses the compile dialog's defaults rather than opening it first:
   // "print the manuscript" is a single intent, and anyone wanting to choose
   // scenes or separators is already reaching for Compile Manuscript instead.
@@ -713,7 +731,7 @@ function App(): JSX.Element {
       if (e.key === 's' && !e.shiftKey) {
         e.preventDefault()
         if (state.project) {
-          void state.flushSave().then(() => setVersionDialog('commit'))
+          openVersionDialog('commit')
         }
       } else if ((e.key === 'S' || (e.key === 's' && e.shiftKey)) && state.project) {
         // ⇧⌘S — Writing Stats page (F-26).
@@ -742,16 +760,16 @@ function App(): JSX.Element {
         // bound to it, so it silently did nothing. Fixed here rather than
         // adding a second decorative shortcut beside it.
         e.preventDefault()
-        void state.openProject()
+        openWindow(() => void state.openProject())
       } else if ((e.key === 'O' || (e.key === 'o' && e.shiftKey)) && state.project) {
         // ⇧⌘O — open alongside, in its own window (F-41). ⌘O does the same
         // now (I-24), and Open in New Window… went from the menu with it;
         // the key stays for hands that learned it.
         e.preventDefault()
-        void state.openAnotherProject()
+        openWindow(() => void state.openAnotherProject())
       } else if (e.key === 'y' && state.activeDoc) {
         e.preventDefault()
-        void state.flushSave().then(() => setVersionDialog('history'))
+        openVersionDialog('history')
       } else if (e.key === 'n' && !e.shiftKey && !e.altKey && state.project) {
         e.preventDefault()
         void state.addDoc(null)
@@ -760,21 +778,23 @@ function App(): JSX.Element {
         void state.addFolder(null)
       } else if ((e.key === 'E' || (e.key === 'e' && e.shiftKey)) && state.project) {
         e.preventDefault()
-        setCompileOpen(true)
+        openWindow(() => setCompileOpen(true))
       } else if (e.key === 'p' && !e.shiftKey && !e.altKey && state.project) {
         // ⌘P — print (F-38). Overrides the browser's own print in the
         // preview deliberately: printing the app's chrome is never what a
         // writer means here. It prints what is in front: the map, while the
         // map is up (F-52), with its Print panel; otherwise the manuscript.
         e.preventDefault()
-        if (state.mainView.kind === 'map') state.openMapPrint()
-        else runPrint()
+        openWindow(() => {
+          if (state.mainView.kind === 'map') state.openMapPrint()
+          else runPrint()
+        })
       } else if (e.key === 'k' && !e.altKey && state.project) {
         e.preventDefault()
-        setPaletteOpen(true)
+        openWindow(() => setPaletteOpen(true))
       } else if ((e.key === 'F' || (e.key === 'f' && e.shiftKey)) && !e.altKey && state.project) {
         e.preventDefault()
-        setSearchOpen(true)
+        openWindow(() => setSearchOpen(true))
       } else if (e.altKey && e.metaKey && !e.shiftKey && e.code === 'KeyF' && state.project) {
         // ⌥⌘F — Focus mode (F-09). Same e.code reasoning as the menu-bar
         // entry above: Option remaps e.key, so this must not check 'f'.
@@ -786,8 +806,7 @@ function App(): JSX.Element {
         // another dialog: its trap would take focus into a form hidden
         // behind the one the writer is looking at.
         e.preventDefault()
-        if (document.querySelector('.dialog-overlay')) return
-        state.openAddCard()
+        openWindow(() => state.openAddCard())
       } else if (e.altKey && e.metaKey && !e.shiftKey && e.code === 'KeyB' && state.project) {
         // ⌥⌘B — between the corkboard and the manuscript, the two places a
         // writer works. Same `e.code` reasoning as ⌥⌘F and ⌥⌘T: Option
@@ -803,10 +822,10 @@ function App(): JSX.Element {
         // ⌘/ — the legend. Not gated on a project: someone on the Welcome
         // screen asking what the keys are deserves an answer too.
         e.preventDefault()
-        setShortcutsOpen(true)
+        openWindow(() => setShortcutsOpen(true))
       } else if (e.key === ',') {
         e.preventDefault()
-        setPrefsOpen(true)
+        openWindow(() => setPrefsOpen(true))
       }
     }
     window.addEventListener('keydown', onKey)
@@ -815,7 +834,7 @@ function App(): JSX.Element {
     // this effect only ever ran once before, so Esc always saw the Focus
     // Mode value from first mount (false) no matter how many times it was
     // actually toggled since (F-36).
-  }, [focusMode])
+  }, [focusMode, openVersionDialog])
 
   // F-39, Windows: keep the native caption buttons in the palette's colours.
   // The values are read back out of the live DOM rather than mapped in TS,
@@ -872,12 +891,7 @@ function App(): JSX.Element {
         onAbout={() => setAboutOpen(true)}
         onShortcuts={() => setShortcutsOpen(true)}
         onPreferences={() => setPrefsOpen(true)}
-        onVersionDialog={(dialog) => {
-          void useWyrm
-            .getState()
-            .flushSave()
-            .then(() => setVersionDialog(dialog))
-        }}
+        onVersionDialog={openVersionDialog}
         onCompile={() => setCompileOpen(true)}
         onPrint={runPrint}
         onSaveTo={() => openSaveTo()}
@@ -1018,29 +1032,6 @@ function App(): JSX.Element {
             startForGithub={newProjectOpen === 'github'}
             onKeepOnGithub={() => openSaveTo('github')}
           />
-        )}
-        {printError !== null && (
-          <div className="dialog-overlay" onMouseDown={() => setPrintError(null)}>
-            <div className="dialog" onMouseDown={(e) => e.stopPropagation()}>
-              <div className="title-bar">
-                <button
-                  type="button"
-                  aria-label="Close"
-                  className="close-box"
-                  onClick={() => setPrintError(null)}
-                />
-                <span className="title">Print</span>
-              </div>
-              <div className="dialog-body">
-                <div className="error-text">{printError}</div>
-              </div>
-              <div className="dialog-buttons">
-                <button type="button" className="btn default" onClick={() => setPrintError(null)}>
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
         )}
         {timelineOpen && (
           <ErrorBoundary label="Timeline" onDismiss={() => setTimelineOpen(false)}>
@@ -1235,6 +1226,30 @@ function App(): JSX.Element {
               <VariantsDialog onClose={() => setVersionDialog(null)} />
             )}
           </ErrorBoundary>
+        )}
+        {/* Last, so it is drawn on top: it can arrive with a window already up. */}
+        {printError !== null && (
+          <div className="dialog-overlay" onMouseDown={() => setPrintError(null)}>
+            <div className="dialog" onMouseDown={(e) => e.stopPropagation()}>
+              <div className="title-bar">
+                <button
+                  type="button"
+                  aria-label="Close"
+                  className="close-box"
+                  onClick={() => setPrintError(null)}
+                />
+                <span className="title">Print</span>
+              </div>
+              <div className="dialog-body">
+                <div className="error-text">{printError}</div>
+              </div>
+              <div className="dialog-buttons">
+                <button type="button" className="btn default" onClick={() => setPrintError(null)}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

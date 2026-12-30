@@ -302,8 +302,10 @@ button {
   inset: 0;
   /* Must sit BELOW .menu-bar (z 310): the dropdown's z-index lives inside the
      menu bar's stacking context, so an overlay above the bar would swallow
-     clicks on menu items. */
-  z-index: 90;
+     clicks on menu items.
+     Above .dialog-overlay (300), so a click away from a menu opened over a
+     window closes the menu, and is not also a click on the window (I-29). */
+  z-index: 305;
 }
 
 /* ---------- window chrome ---------- */
