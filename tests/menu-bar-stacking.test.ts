@@ -39,6 +39,10 @@ describe('menu bar vs. dialog-overlay stacking', () => {
   it('.menu-overlay (the menu’s own click-away backdrop) still stays below .menu-bar', () => {
     expect(zIndexOf('.menu-overlay')).toBeLessThan(zIndexOf('.menu-bar'))
   })
+
+  it('.menu-overlay outranks .dialog-overlay, so a click away over a window closes the menu (I-29)', () => {
+    expect(zIndexOf('.menu-overlay')).toBeGreaterThan(zIndexOf('.dialog-overlay'))
+  })
 })
 
 /**

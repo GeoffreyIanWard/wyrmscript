@@ -42,7 +42,7 @@ export function Welcome({ onCloneFromGithub }: { onCloneFromGithub: () => void }
   }, [loadRecentProjects])
 
   return (
-    <div className="dialog-overlay">
+    <div className="dialog-overlay home-screen">
       <div className="dialog welcome">
         <div className="title-bar">
           <span className="title">Welcome to WyrmStar</span>
