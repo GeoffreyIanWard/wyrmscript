@@ -7,14 +7,13 @@ import matter from 'gray-matter'
 import type {
   ConflictAnswer,
   ConflictChoice,
-  MapSheet,
   ProjectData,
   SyncConflict,
   SyncHeads,
   SyncOutcome
 } from '../../shared/types'
 import { author, commitAll, commitMerge } from './git'
-import { mergedMapsOf, withMaps, withMergedMaps } from './mergeMaps'
+import { mergeProjectFiles, type MergedProject } from './mergeProject'
 import { scrapFileText, scrapRepoPath } from './scratch'
 
 /**
@@ -493,9 +492,25 @@ interface MergeAnalysis {
    *  otherwise decided. Null when delete-conflicts made the oracle impossible
    *  — the per-file fallback in completeMerge covers that case. */
   oracle: string | null
-  /** project.json's maps list merged by map, when project.json is still a
-   *  conflict: put back into whichever side the writer keeps for it. */
-  projectMaps?: MapSheet[]
+  /** project.json merged by what is in it, when both sides changed it: the
+   *  file for either answer, should a setting still be the writer's call. */
+  project: MergedProject | null
+}
+
+/** project.json merged by what is in it, when both sides changed it. */
+async function mergeProjectAt(
+  dir: string,
+  base: string | null,
+  localHead: string,
+  remoteHead: string
+): Promise<MergedProject | null> {
+  const [was, ours, theirs] = [
+    base ? await textAt(dir, base, 'project.json') : null,
+    await textAt(dir, localHead, 'project.json'),
+    await textAt(dir, remoteHead, 'project.json')
+  ]
+  if (ours === theirs || ours === was || theirs === was) return null
+  return mergeProjectFiles(was, ours, theirs)
 }
 
 async function analyseMerge(
@@ -536,6 +551,22 @@ async function analyseMerge(
   const isBinaryMerge = (name: string, contents: string[]): boolean =>
     binaryMerges.has(binaryKey(name, contents[1], contents[2]))
 
+  // project.json changed on both sides is always merged by what is in it,
+  // even where its text merges cleanly: two computers moving one scene to two
+  // folders are edits that do not touch, and as text both were taken, listing
+  // the scene twice.
+  const project = await mergeProjectAt(dir, base, localHead, remoteHead)
+  /** The structural merge's verdict on project.json, over the text merge's. */
+  const settleProject = (): void => {
+    if (!project) return
+    if (project.disputed.length > 0) {
+      conflicts.add('project.json')
+    } else {
+      conflicts.delete('project.json')
+      autoResolved.set('project.json', project.mine)
+    }
+  }
+
   try {
     // Plain attempt: succeeds only when nothing overlaps at all.
     const clean = await git.merge({
@@ -551,7 +582,8 @@ async function analyseMerge(
         return { cleanMerge: merged.clean, mergedText: merged.text }
       }
     })
-    return { conflicts: [], autoResolved, oracle: clean.oid ?? null }
+    settleProject()
+    return { conflicts: [...conflicts], autoResolved, oracle: clean.oid ?? null, project }
   } catch (e) {
     const data = (
       e as { data?: { bothModified?: string[]; deleteByUs?: string[]; deleteByTheirs?: string[] } }
@@ -561,30 +593,8 @@ async function analyseMerge(
     for (const p of data.deleteByUs ?? []) conflicts.add(p)
     for (const p of data.deleteByTheirs ?? []) conflicts.add(p)
     if (conflicts.size === 0) throw e
-    let projectMaps: MapSheet[] | undefined
 
     for (const filepath of data.bothModified ?? []) {
-      // project.json: its maps list merged by map first (`mergeMaps.ts`),
-      // then the rest as text. Two devices each adding a map was a conflict
-      // over the whole file; now only a real one in the rest of it is.
-      if (filepath === 'project.json') {
-        const sides = [
-          base ? await textAt(dir, base, filepath) : null,
-          await textAt(dir, localHead, filepath),
-          await textAt(dir, remoteHead, filepath)
-        ] as const
-        const three = withMergedMaps(...sides)
-        const merged = three ? mergeText(three) : null
-        if (merged?.clean) {
-          autoResolved.set(filepath, merged.text)
-          conflicts.delete(filepath)
-        } else {
-          // A real conflict elsewhere in the file: the writer decides that,
-          // but whichever side they keep gets both devices' maps.
-          projectMaps = mergedMapsOf(...sides) ?? undefined
-        }
-        continue
-      }
       // A record that is not text cannot be parsed and written back as text
       // without corrupting it: the writer chooses, and the choice is bytes.
       if (!isFrontmattered(filepath) || (await binaryAt(filepath))) continue
@@ -599,6 +609,7 @@ async function analyseMerge(
         conflicts.delete(filepath)
       }
     }
+    settleProject()
 
     const hasDeleteConflicts =
       (data.deleteByUs?.length ?? 0) > 0 || (data.deleteByTheirs?.length ?? 0) > 0
@@ -607,7 +618,7 @@ async function analyseMerge(
       // delete-vs-edit ones, so no oracle exists here. Rare (only entity
       // deletion can produce it) and the fallback is honest: a few extra
       // files may be presented as conflicts instead of auto-merged.
-      return { conflicts: [...conflicts], autoResolved, oracle: null, projectMaps }
+      return { conflicts: [...conflicts], autoResolved, oracle: null, project }
     }
 
     const oracle = await git.merge({
@@ -628,7 +639,7 @@ async function analyseMerge(
         mergedText: mergeText(contents, isBinaryMerge(path, contents)).text
       })
     })
-    return { conflicts: [...conflicts], autoResolved, oracle: oracle.oid ?? null, projectMaps }
+    return { conflicts: [...conflicts], autoResolved, oracle: oracle.oid ?? null, project }
   }
 }
 
@@ -656,8 +667,9 @@ async function materialize(
 }
 
 /**
- * A document file that survived the merge but fell out of the binder (a
- * binder conflict resolved against the side that added it) would be invisible
+ * A document file that survived the merge but is in no binder (a project.json
+ * that would not read, resolved against the side that added it; an app that
+ * stopped between writing a new page and listing it) would be invisible
  * forever — the one way this app could genuinely lose prose while keeping the
  * bytes. Re-attach any such document to the binder root.
  */
@@ -792,15 +804,15 @@ async function completeMerge(
     }
   }
 
-  // project.json kept from one side in a conflict: with both devices' maps.
-  const kept = target.get('project.json')
-  if (analysis.projectMaps && choices.has('project.json') && kept != null) {
-    const text = typeof kept === 'string' ? kept : Buffer.from(kept).toString('utf8')
-    try {
-      target.set('project.json', withMaps(text, analysis.projectMaps))
-    } catch {
-      // Not JSON: left exactly as chosen.
-    }
+  // A setting the writer chose a side for: the merged project with that
+  // side's setting, never that side's whole file, which would drop the other
+  // computer's binder with it.
+  const answer = choices.get('project.json')
+  if (analysis.project && answer) {
+    target.set(
+      'project.json',
+      answer.resolution === 'theirs' ? analysis.project.theirs : analysis.project.mine
+    )
   }
   for (const [filepath, text] of added) target.set(filepath, text)
   await materialize(dir, localHead, target)
@@ -848,6 +860,10 @@ export async function syncProject(dir: string, transport: SyncTransport): Promis
       : { status: 'error', detail: detail(e) }
   }
 
+  // And again: the fetch can take a while, and the writer keeps working. The
+  // merge is made from what is committed and then written over the folder, so
+  // anything saved since the first commit would be written over with it.
+  await commitAll(dir, 'Auto: before sync')
   const localHead = await resolveOrNull(dir, 'HEAD')
   if (!localHead) return { status: 'error', detail: 'This project has no history yet.' }
 
@@ -928,22 +944,28 @@ export async function syncProject(dir: string, transport: SyncTransport): Promis
   // Nothing has moved: refs are untouched, the working tree is untouched.
   return {
     status: 'conflicts',
-    conflicts: await describeAll(dir, analysis.conflicts, localHead, remoteHead),
+    conflicts: await describeAll(dir, analysis, localHead, remoteHead),
     heads: { local: localHead, remote: remoteHead }
   }
 }
 
 async function describeAll(
   dir: string,
-  paths: string[],
+  analysis: MergeAnalysis,
   localHead: string,
   remoteHead: string
 ): Promise<SyncConflict[]> {
   const bases = await git.findMergeBase({ fs, dir, oids: [localHead, remoteHead] })
   const base = (bases[0] as string | undefined) ?? null
   const conflicts: SyncConflict[] = []
-  for (const filepath of paths) {
-    conflicts.push(await describeConflict(dir, filepath, localHead, remoteHead, base))
+  for (const filepath of analysis.conflicts) {
+    const conflict = await describeConflict(dir, filepath, localHead, remoteHead, base)
+    if (filepath === 'project.json' && analysis.project) {
+      // Only the settings in question, in words: the binder is not one.
+      const { base: baseBody, mine: localBody, theirs: remoteBody } = analysis.project.said
+      Object.assign(conflict, { title: 'Project settings', baseBody, localBody, remoteBody })
+    }
+    conflicts.push(conflict)
   }
   return conflicts
 }
@@ -1033,7 +1055,7 @@ export async function resolveSyncConflicts(
     }
     return {
       status: 'conflicts',
-      conflicts: await describeAll(dir, analysis.conflicts, localHead, remoteHead),
+      conflicts: await describeAll(dir, analysis, localHead, remoteHead),
       heads: { local: localHead, remote: remoteHead },
       moved: true
     }

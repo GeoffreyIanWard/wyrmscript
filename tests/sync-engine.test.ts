@@ -34,7 +34,7 @@ import { listBoardStickers, writeBoardSticker } from '../src/main/wyrm/boardStic
 import { listRelationships, writeRelationship } from '../src/main/wyrm/relationships'
 import { listPlotlines, writePlotline } from '../src/main/wyrm/plotlines'
 import { listScraps, writeScrap } from '../src/main/wyrm/scratch'
-import { findNode, firstDoc } from '../src/renderer/src/lib/tree'
+import { firstDoc } from '../src/renderer/src/lib/tree'
 
 /** The writer's answer as the resolution screen sends it: the choices, against
  *  the versions as they stand (what the conflicts outcome named). */
@@ -1349,43 +1349,34 @@ describe('the hard cases', () => {
     expect(entities.find((e) => e.id === entity.id)?.body).toContain('rewritten on B')
   })
 
-  it('a binder conflict resolved “mine” cannot orphan the other device’s document', async () => {
+  it('puts a document no binder lists back in the binder, rather than leave it invisible', async () => {
     const w = await makeWorld()
     const b = await cloneB(w)
 
-    // Both devices rename the same folder (guaranteed project.json conflict);
-    // B also adds a new document under it.
+    // B stopped between writing a new page and listing it in the binder.
     const now = new Date().toISOString()
-    const bInfo = JSON.parse(await fsp.readFile(join(b, 'project.json'), 'utf8'))
-    findNode(bInfo.binder, bInfo.binder[1].id)!.title = 'Renamed on B'
-    const newId = 'orphand1'
     await writeDoc(b, {
-      meta: { id: newId, title: 'Nearly Lost', status: 'draft', created: now, modified: now },
+      meta: {
+        id: 'orphand1',
+        title: 'Nearly Lost',
+        status: 'draft',
+        created: now,
+        modified: now
+      },
       body: 'The chapter that must survive.\n'
     })
-    bInfo.binder.push({ id: newId, type: 'doc', title: 'Nearly Lost' })
-    await saveProject(b, bInfo)
-    await commitAll(b, 'B renames + adds')
+    await commitAll(b, 'B writes a page')
     expectStatus(await syncProject(b, w.transport), 'pushed')
 
     const aInfo = JSON.parse(await fsp.readFile(join(w.a, 'project.json'), 'utf8'))
-    findNode(aInfo.binder, aInfo.binder[1].id)!.title = 'Renamed on A'
+    aInfo.binder[1].title = 'Renamed on A'
     await saveProject(w.a, aInfo)
     await commitAll(w.a, 'A renames')
+    expectStatus(await syncProject(w.a, w.transport), 'merged')
 
-    const outcome = expectStatus(await syncProject(w.a, w.transport), 'conflicts')
-    const project = outcome.conflicts.find((c) => c.kind === 'project')
-    expect(project).toBeDefined()
-
-    await resolveWith(w.a, [{ path: project!.path, resolution: 'mine' }], w.transport)
-
-    // A's binder won — but B's document file merged in at tree level, and the
-    // reconciliation re-attached it rather than letting it become invisible.
     const merged = JSON.parse(await fsp.readFile(join(w.a, 'project.json'), 'utf8'))
-    const recovered = JSON.stringify(merged.binder)
-    expect(recovered).toContain('orphand1')
-    expect(recovered).toContain('(recovered)')
-    expect((await readDoc(w.a, newId)).body).toContain('must survive')
+    expect(merged.binder.at(-1)).toMatchObject({ id: 'orphand1', title: 'Nearly Lost (recovered)' })
+    expect((await readDoc(w.a, 'orphand1')).body).toContain('must survive')
   })
 
   it('retries once when the remote moved between fetch and push, then merges', async () => {
