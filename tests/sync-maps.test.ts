@@ -9,7 +9,7 @@ import { resolveSyncConflicts, syncProject, type SyncTransport } from '../src/ma
 import { restoreBackup } from '../src/main/wyrm/backup'
 import { commitAll } from '../src/main/wyrm/git'
 import { createProject, saveProject } from '../src/main/wyrm/project'
-import { mergeMapLists, withMergedMaps } from '../src/main/wyrm/mergeMaps'
+import { mergeMapLists } from '../src/main/wyrm/mergeMaps'
 
 /** The writer's answer as the resolution screen sends it: the choices, against
  *  the versions as they stand (what the conflicts outcome named). */
@@ -88,25 +88,6 @@ describe('merging the maps list', () => {
     const merged = mergeMapLists(base, ours, base)
     expect(merged).toEqual([sheet('a', 'P')])
     expect(Object.keys(merged[0])).toEqual(['id', 'name'])
-  })
-
-  it('puts the merged list into all three files, the same lines in each', () => {
-    const data = (maps?: MapSheet[]): string =>
-      JSON.stringify(
-        { version: 1, title: 'T', binder: [], trash: [], ...(maps ? { maps } : {}) },
-        null,
-        2
-      ) + '\n'
-    const three = withMergedMaps(data(), data([sheet('a', 'A')]), data([sheet('b', 'B')]))!
-    const maps = three.map((t) => (JSON.parse(t) as ProjectData).maps)
-    expect(maps[0]).toEqual(maps[1])
-    expect(maps[1]).toEqual(maps[2])
-    expect(maps[0]).toEqual([sheet('a', 'A'), sheet('b', 'B')])
-    // Written as the app writes project.json.
-    expect(three[1]).toBe(JSON.stringify(JSON.parse(three[1]), null, 2) + '\n')
-    // No base, or a version that will not parse: left to the text merge.
-    expect(withMergedMaps(null, data(), data())).toBeNull()
-    expect(withMergedMaps(data(), '{ not json', data())).toBeNull()
   })
 })
 

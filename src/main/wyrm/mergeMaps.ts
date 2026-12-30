@@ -1,15 +1,13 @@
-import type { MapSheet, ProjectData } from '../../shared/types'
+import type { MapSheet } from '../../shared/types'
 
 /**
  * Sync: the project's list of maps (`ProjectData.maps`), merged by map rather
  * than by line.
  *
- * project.json merges as text, and the maps list is one JSON array in it: two
- * devices each adding a map both append to it, which is the same lines
- * changed two ways — a conflict over the whole of "Binder & project
- * settings", resolved by keeping one side and losing the other's new map
- * (its name and its card on the board; its drawing survives, shown on World).
- * So before the text merge, the list is merged by map id:
+ * Two devices each adding a map both append to one list, which as text is the
+ * same lines changed two ways: a conflict, resolved by keeping one side and
+ * losing the other's new map (its name and its card on the board; its drawing
+ * survives, shown on World). So the list is merged by map id:
  *
  * - a map added on either side is kept;
  * - a map deleted on one side is gone — unless the other side changed it in
@@ -19,9 +17,7 @@ import type { MapSheet, ProjectData } from '../../shared/types'
  *   a card's place moves as one x/y pair;
  * - the order is this device's, then the other's new maps after it.
  *
- * The merged list is then put into all three versions — base, ours and
- * theirs — so the text merge sees the same lines for it everywhere and
- * decides only the rest of the file.
+ * `mergeProject.ts` puts it together with the rest of project.json.
  */
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
@@ -78,67 +74,4 @@ export function mergeMapLists(
     }
   }
   return out
-}
-
-/** The three project.json texts parsed, or null if any will not parse. */
-function parseThree(
-  base: string | null,
-  ours: string | null,
-  theirs: string | null
-): [ProjectData, ProjectData, ProjectData] | null {
-  if (base == null || ours == null || theirs == null) return null
-  try {
-    const parsed = [JSON.parse(base), JSON.parse(ours), JSON.parse(theirs)] as ProjectData[]
-    return parsed.every((p) => p && typeof p === 'object')
-      ? (parsed as [ProjectData, ProjectData, ProjectData])
-      : null
-  } catch {
-    return null
-  }
-}
-
-/** The merged maps list of three project.json texts, or null (see below). */
-export function mergedMapsOf(
-  base: string | null,
-  ours: string | null,
-  theirs: string | null
-): MapSheet[] | null {
-  const parsed = parseThree(base, ours, theirs)
-  return parsed ? mergeMapLists(parsed[0].maps, parsed[1].maps, parsed[2].maps) : null
-}
-
-/**
- * project.json as the writer chose it in a conflict, with the merged maps
- * list put back in: whichever side they keep for the rest of the file, the
- * other device's new map is not lost with it.
- */
-export function withMaps(text: string, maps: MapSheet[]): string {
-  const data = JSON.parse(text) as Record<string, unknown>
-  delete data.maps
-  if (maps.length > 0) data.maps = maps
-  return JSON.stringify(data, null, 2) + '\n'
-}
-
-/**
- * The three versions of project.json with their maps lists replaced by the
- * merged one — at the end of each object, the same place in all three — so
- * a text merge of them decides everything but the maps. Null when any
- * version will not parse, or there is no base to merge from: the text merge
- * then stands as it would have.
- */
-export function withMergedMaps(
-  base: string | null,
-  ours: string | null,
-  theirs: string | null
-): [string, string, string] | null {
-  const parsed = parseThree(base, ours, theirs)
-  if (!parsed) return null
-  const maps = mergeMapLists(parsed[0].maps, parsed[1].maps, parsed[2].maps)
-  const write = (data: ProjectData): string => {
-    const next: Record<string, unknown> = { ...data }
-    delete next.maps
-    if (maps.length > 0) next.maps = maps
-    return JSON.stringify(next, null, 2) + '\n'
-  }
-  return [write(parsed[0]), write(parsed[1]), write(parsed[2])]
 }
