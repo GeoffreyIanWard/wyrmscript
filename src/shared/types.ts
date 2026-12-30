@@ -788,6 +788,10 @@ export interface AppearanceSettings {
   /** F-27: how many visual lines between page-view rules. An approximation,
    *  not real pagination — see `lib/pageView.ts`. */
   pageViewLines: number
+  /** F-55: the tall-screen layout, with the paper filling the window and the
+   *  sidebars, keys and menus in a deck beneath it. The writer's own switch:
+   *  it is remembered, and never follows the window's shape. */
+  verticalMode: boolean
 }
 
 /**
@@ -810,7 +814,8 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   lineHeight: 1.7,
   lineNumbers: false,
   pageView: false,
-  pageViewLines: 25
+  pageViewLines: 25,
+  verticalMode: false
 }
 
 /* ---------- Writing stats (4c, brief §8) ---------- */

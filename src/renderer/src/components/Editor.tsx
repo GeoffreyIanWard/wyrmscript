@@ -300,7 +300,7 @@ export function Editor(): JSX.Element {
   }, [editor, lineNumbers, pageView, pageViewLines])
 
   return (
-    <div className="terminal">
+    <div className="terminal page-terminal">
       <div className="terminal-chrome">
         <div className="terminal-top">
           <span>{activeDoc?.meta.title ?? ''}</span>

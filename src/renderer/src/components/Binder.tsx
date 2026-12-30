@@ -3,6 +3,7 @@ import type { JSX, DragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent } 
 import type { BinderNode, EntitySortMode, EntityType } from '../../../shared/types'
 import type { DropPosition } from '../lib/tree'
 import { defaultSortMode, sortEntities, sortModesFor } from '../lib/entitySort'
+import { menuPlace } from '../lib/verticalMode'
 import { useWyrm } from '../store'
 import {
   CharacterIcon,
@@ -445,41 +446,49 @@ export function Binder(): JSX.Element {
         onKeyDown={onBinderKeyDown}
         data-cursor={cursor ?? undefined}
       >
-        {renderNodes(project.data.binder, 0, false)}
-        <div className="binder-sep" />
-        {/* F-51: beside the Trash, and like it never part of the book. */}
-        <div
-          className={`binder-row${padOpen ? ' selected' : ''}`}
-          data-node-type="scratch"
-          data-help="scratch-pad"
-          onClick={() => showScratchPad()}
-        >
-          <span className="twist" aria-hidden />
-          <span className="glyph">
-            <PadIcon />
-          </span>
-          <span className="row-title">Scratch Pad</span>
-          {scrapCount > 0 && <span className="entity-count">{scrapCount}</span>}
+        {/* Two groups, which Vertical Mode sets side by side (F-55). Neither
+            has a box of its own in the ordinary layout. */}
+        <div className="binder-group manuscript" role="none">
+          <div className="binder-columns" role="none">
+            {renderNodes(project.data.binder, 0, false)}
+          </div>
         </div>
-        <div
-          className="binder-row"
-          data-node-type="trash"
-          data-help="trash"
-          onClick={() => setTrashOpen((v) => !v)}
-        >
-          <span className={`twist${trashOpen ? ' open' : ''}`} aria-hidden>
-            ▸
-          </span>
-          <span className="glyph">
-            <TrashIcon />
-          </span>
-          <span className="row-title">Trash</span>
+        <div className="binder-group" role="none">
+          <div className="binder-sep" />
+          {/* F-51: beside the Trash, and like it never part of the book. */}
+          <div
+            className={`binder-row${padOpen ? ' selected' : ''}`}
+            data-node-type="scratch"
+            data-help="scratch-pad"
+            onClick={() => showScratchPad()}
+          >
+            <span className="twist" aria-hidden />
+            <span className="glyph">
+              <PadIcon />
+            </span>
+            <span className="row-title">Scratch Pad</span>
+            {scrapCount > 0 && <span className="entity-count">{scrapCount}</span>}
+          </div>
+          <div
+            className="binder-row"
+            data-node-type="trash"
+            data-help="trash"
+            onClick={() => setTrashOpen((v) => !v)}
+          >
+            <span className={`twist${trashOpen ? ' open' : ''}`} aria-hidden>
+              ▸
+            </span>
+            <span className="glyph">
+              <TrashIcon />
+            </span>
+            <span className="row-title">Trash</span>
+          </div>
+          {trashOpen && renderNodes(project.data.trash, 1, true)}
+          <div className="binder-sep" />
+          <BibleSection type="glossary" icon={<GlossaryIcon />} label="Glossary" />
+          <BibleSection type="character" icon={<CharacterIcon />} label="Character Book" />
+          <BibleSection type="world" icon={<WorldIcon />} label="World Book" />
         </div>
-        {trashOpen && renderNodes(project.data.trash, 1, true)}
-        <div className="binder-sep" />
-        <BibleSection type="glossary" icon={<GlossaryIcon />} label="Glossary" />
-        <BibleSection type="character" icon={<CharacterIcon />} label="Character Book" />
-        <BibleSection type="world" icon={<WorldIcon />} label="World Book" />
       </div>
       <div className="binder-footer">
         <button type="button" className="btn small" onClick={() => void addDoc(null)}>
@@ -500,7 +509,11 @@ export function Binder(): JSX.Element {
               setMenu(null)
             }}
           />
-          <div className="menu-drop context-menu" style={{ left: menu.x, top: menu.y }} role="menu">
+          <div
+            className="menu-drop context-menu"
+            style={menuPlace(menu, window.innerHeight)}
+            role="menu"
+          >
             {menu.inTrash && menu.node ? (
               <button
                 type="button"

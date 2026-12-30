@@ -79,6 +79,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: 'The page',
     items: [
       { keys: '⌥⌘F', what: 'Focus mode' },
+      { keys: '⌥⌘V', what: 'Vertical mode, for a tall screen' },
       { keys: '⌥⌘T', what: 'Typewriter scrolling' },
       { keys: 'F11', what: 'Full screen' },
       { keys: '⌘,', what: 'Preferences' },

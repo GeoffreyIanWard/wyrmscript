@@ -26,6 +26,18 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     title: 'The binder',
     body: 'Your manuscript as a tree of documents and folders. A novel is written in pieces here rather than as one long file, and the order of this list is the order of the book. Drag a row to move a scene.'
   },
+  'deck-keys': {
+    title: 'The keys',
+    body: 'The menus’ commands as a typewriter’s keyboard. The top row works on the text, the middle row changes what you are looking at, and the space bar makes a save point. A black key is on.'
+  },
+  'vertical-switch': {
+    title: 'Vertical Mode',
+    body: 'The layout for a tall screen: the paper takes the whole window, and everything else sits beneath it. Switch it off for the ordinary layout. View → Vertical Mode does the same.'
+  },
+  carriage: {
+    title: 'The carriage',
+    body: 'Counts characters across the line, starting where your text starts. The type element follows your cursor.'
+  },
   'save-location': {
     title: 'A place your work is kept',
     body: 'The top card is the default. Drag a card, or press ⌥↑ and ⌥↓ on it, to change the order. This computer is always here; the others can be removed, and removing one never deletes the copy.'

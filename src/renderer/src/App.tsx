@@ -31,10 +31,12 @@ import {
   sameGeometry
 } from './lib/windowGeometry'
 import type { Size } from './lib/windowGeometry'
+import { isVerticalModeKey } from './lib/verticalMode'
 import { useWindowDrag } from './lib/useWindowDrag'
 import type { WindowGeometry } from '../../shared/types'
 import { SaveDrawer, type SaveDrawerTab } from './components/SaveDrawer'
 import { SaveLine } from './components/SaveLine'
+import { Carriage, DeckKeys } from './components/TypewriterDeck'
 import { MergeScreen } from './components/MergeScreen'
 import { CommandPalette } from './components/CommandPalette'
 import { SearchDialog } from './components/SearchDialog'
@@ -64,6 +66,12 @@ function useNow(intervalMs: number): number {
     return () => clearInterval(t)
   }, [intervalMs])
   return now
+}
+
+/** Vertical Mode on or off (F-55), remembered like the rest of the look. */
+function toggleVertical(): void {
+  const state = useWyrm.getState()
+  void state.setAppearance({ verticalMode: !(state.appearance?.verticalMode ?? false) })
 }
 
 function StatusBar({
@@ -288,13 +296,66 @@ function MinimizedIcons({
             type="button"
             className="desktop-icon"
             aria-label={`Restore ${title}`}
-            onClick={() => void useWyrm.getState().restoreProject(path)}
+            // Restores a minimised project, and brings forward one that is
+            // only out of sight (Vertical Mode, F-55).
+            onClick={() => void useWyrm.getState().focusProject(path)}
           >
             <WyrmIcon size={22} />
             <span className="desktop-icon-label">{title}</span>
           </button>
         )
       })}
+    </div>
+  )
+}
+
+/** The focused window's title bar: at the top of the window, or on the deck
+ *  under the paper in Vertical Mode (F-55). */
+function ProjectTitleBar({
+  path,
+  title,
+  focusMode,
+  onToggleFocusMode,
+  onPointerDown
+}: {
+  path: string
+  title: string
+  focusMode: boolean
+  onToggleFocusMode: () => void
+  onPointerDown?: (e: ReactPointerEvent) => void
+}): JSX.Element {
+  return (
+    <div className="title-bar" onPointerDown={onPointerDown}>
+      <button
+        type="button"
+        aria-label="Close Project"
+        className="close-box"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => void useWyrm.getState().closeProject(path)}
+      />
+      <span className="title">{title}</span>
+      {/* The zoom box is the period-correct glyph for "fill the screen" —
+            reusing it beats inventing a modern expand icon. */}
+      {/* F-41 step 6: a third box. Classic Mac had two, but Focus Mode
+            already owns the zoom box and changing what an existing control
+            does would be worse than being one glyph less period-correct. */}
+      <button
+        type="button"
+        className="minimize-box"
+        data-help="minimize-box"
+        aria-label={`Minimize ${title}`}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => void useWyrm.getState().minimizeProject(path)}
+      />
+      <button
+        type="button"
+        className="zoom-box"
+        data-help="zoom-box"
+        aria-label={focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode'}
+        aria-pressed={focusMode}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={onToggleFocusMode}
+      />
     </div>
   )
 }
@@ -309,6 +370,7 @@ function FocusedProjectWindow({
   path,
   title,
   alone,
+  vertical,
   focusMode,
   onToggleFocusMode,
   children
@@ -317,6 +379,9 @@ function FocusedProjectWindow({
   title: string
   /** The only project open, which keeps the full-bleed layout it always had. */
   alone: boolean
+  /** Vertical Mode: the window is the whole app, and its title bar is on the
+   *  deck, drawn with the rest of it. */
+  vertical: boolean
   focusMode: boolean
   onToggleFocusMode: () => void
   children: React.ReactNode
@@ -327,38 +392,15 @@ function FocusedProjectWindow({
       className={`mac-window ${alone ? 'main-window' : 'project-window'}`}
       style={alone ? undefined : { ...style, zIndex: 50 }}
     >
-      <div className="title-bar" onPointerDown={alone ? undefined : onTitlePointerDown}>
-        <button
-          type="button"
-          aria-label="Close Project"
-          className="close-box"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => void useWyrm.getState().closeProject(path)}
+      {!vertical && (
+        <ProjectTitleBar
+          path={path}
+          title={title}
+          focusMode={focusMode}
+          onToggleFocusMode={onToggleFocusMode}
+          onPointerDown={alone ? undefined : onTitlePointerDown}
         />
-        <span className="title">{title}</span>
-        {/* The zoom box is the period-correct glyph for "fill the screen" —
-            reusing it beats inventing a modern expand icon. */}
-        {/* F-41 step 6: a third box. Classic Mac had two, but Focus Mode
-            already owns the zoom box and changing what an existing control
-            does would be worse than being one glyph less period-correct. */}
-        <button
-          type="button"
-          className="minimize-box"
-          data-help="minimize-box"
-          aria-label={`Minimize ${title}`}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => void useWyrm.getState().minimizeProject(path)}
-        />
-        <button
-          type="button"
-          className="zoom-box"
-          data-help="zoom-box"
-          aria-label={focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode'}
-          aria-pressed={focusMode}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={onToggleFocusMode}
-        />
-      </div>
+      )}
       {children}
       {/* A lone window fills the desktop, so there is nothing to resize it to. */}
       {!alone && <GrowBox onPointerDown={onGrowPointerDown} />}
@@ -588,9 +630,13 @@ function App(): JSX.Element {
   const openPaths = useWyrm((s) => s.openPaths)
   const windowGeometry = useWyrm((s) => s.windowGeometry)
   const minimized = useWyrm((s) => s.minimized)
+  const onPage = useWyrm((s) => s.mainView.kind === 'doc')
   /** The corkboard and the world map take the whole window, binder included. */
   const boardOpen = useWyrm((s) => s.mainView.kind === 'corkboard' || s.mainView.kind === 'map')
   const boot = useWyrm((s) => s.boot)
+  // F-55. Only with a project in front: the home screen and a desktop of
+  // minimised novels have no paper to put above a deck.
+  const vertical = appearance.verticalMode && project != null && !minimized.includes(project.path)
 
   // F-41: a window with no remembered position gets one. Done here rather than
   // in the store because only the view knows how big the desktop is, and the
@@ -780,6 +826,10 @@ function App(): JSX.Element {
         // entry above: Option remaps e.key, so this must not check 'f'.
         e.preventDefault()
         setFocusMode((v) => !v)
+      } else if (isVerticalModeKey(e) && state.project) {
+        // ⌥⌘V — Vertical Mode (F-55), Ctrl+Alt+V off the Mac.
+        e.preventDefault()
+        if (!e.repeat) toggleVertical()
       } else if (e.altKey && e.metaKey && !e.shiftKey && e.code === 'KeyN' && state.project) {
         // ⌥⌘N — Add Card, from anywhere: it brings the board up with the
         // dialog open. e.code for the same reason as ⌥⌘B below. Not over
@@ -854,7 +904,8 @@ function App(): JSX.Element {
       ref={screenRef}
       className={`screen${isElectronMac ? ' is-electron-mac' : ''}${
         isElectronWin ? ' is-electron-win' : ''
-      }${fullScreen ? ' is-full-screen' : ''}`}
+      }${fullScreen ? ' is-full-screen' : ''}${vertical ? ' vertical' : ''}`}
+      data-centered={typewriterMode ? 'on' : 'off'}
       data-accents={appearance.accents}
       data-palette={appearance.palette}
       data-indent={appearance.firstLineIndent ? 'on' : 'off'}
@@ -896,10 +947,21 @@ function App(): JSX.Element {
         onFocusMode={() => setFocusMode((v) => !v)}
         onFullScreen={() => void api.toggleFullScreen()}
         fullScreen={fullScreen}
+        verticalMode={appearance.verticalMode}
+        onVerticalMode={toggleVertical}
         registerFocusMenus={(focus) => {
           focusMenusRef.current = focus
         }}
       />
+      {/* F-55: the menu bar is beneath the paper in Vertical Mode, and it was
+          the window's handle. The strip is that handle, with room for the
+          window's own buttons, so it is only there where the app draws its
+          own frame; in full screen the paper has the top edge to itself. */}
+      {vertical && (isElectronMac || isElectronWin) && !fullScreen && (
+        <div className="vertical-handle">
+          <span>{project.data.title}</span>
+        </div>
+      )}
       <div className="desktop">
         {/* The windows get their own box so the minimised-project strip below
             is real layout rather than an overlay. A strip floating on top
@@ -914,7 +976,9 @@ function App(): JSX.Element {
                 if (minimized.includes(path)) return null
                 if (path !== project?.path) {
                   const slice = parked[path]
-                  return slice == null ? null : (
+                  // One sheet of paper at a time in Vertical Mode: the other
+                  // novels are icons on the deck.
+                  return slice == null || vertical ? null : (
                     <InactiveProjectWindow
                       key={path}
                       path={path}
@@ -932,7 +996,8 @@ function App(): JSX.Element {
                     key={path}
                     path={path}
                     title={project.data.title}
-                    alone={openPaths.length === 1}
+                    alone={vertical || openPaths.length === 1}
+                    vertical={vertical}
                     focusMode={focusMode}
                     onToggleFocusMode={() => setFocusMode((v) => !v)}
                   >
@@ -967,6 +1032,35 @@ function App(): JSX.Element {
                           />
                         </ErrorBoundary>
                         {!focusMode && <EntityPanel />}
+                        {vertical && (
+                          <>
+                            {onPage && <Carriage />}
+                            <ProjectTitleBar
+                              path={path}
+                              title={project.data.title}
+                              focusMode={focusMode}
+                              onToggleFocusMode={() => setFocusMode((v) => !v)}
+                            />
+                            {!focusMode && (
+                              <DeckKeys
+                                onTimeline={() => setTimelineOpen(true)}
+                                onPlotGraph={() => setPlotGraphOpen(true)}
+                                onPlotlines={() => setPlotlinesOpen(true)}
+                                onCharacterGraph={() => setCharacterGraphOpen(true)}
+                                onSearch={() => setSearchOpen(true)}
+                                onPalette={() => setPaletteOpen(true)}
+                                onPrint={runPrint}
+                                onSavePoint={() =>
+                                  void useWyrm
+                                    .getState()
+                                    .flushSave()
+                                    .then(() => setVersionDialog('commit'))
+                                }
+                                onExit={toggleVertical}
+                              />
+                            )}
+                          </>
+                        )}
                       </div>
                       {syncConflicts != null && (
                         <ErrorBoundary
@@ -985,7 +1079,10 @@ function App(): JSX.Element {
               })
             : booted && <Welcome onCloneFromGithub={() => setCloneOpen(true)} />}
         </div>
-        <MinimizedIcons paths={minimized} parked={parked} />
+        <MinimizedIcons
+          paths={vertical ? openPaths.filter((p) => p !== project.path) : minimized}
+          parked={parked}
+        />
         {prefsOpen && statsSettings && (
           <PrefsDialog
             appearance={appearance}
@@ -1194,6 +1291,12 @@ function App(): JSX.Element {
                   title: 'Preferences…',
                   subtitle: 'WyrmStar',
                   run: () => setPrefsOpen(true)
+                },
+                {
+                  id: 'vertical-mode',
+                  title: vertical ? 'Exit Vertical Mode' : 'Vertical Mode',
+                  subtitle: 'View',
+                  run: toggleVertical
                 },
                 {
                   id: 'new-doc',
